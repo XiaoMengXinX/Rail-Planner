@@ -116,7 +116,7 @@ tool('line_info', '线路资料（来自中国铁路地图）：线路类型、�
 
 const endpoint = label => z.array(z.object({
   station: z.string().min(1).describe('站名或电报码'),
-  minutes: z.number().int().min(0).max(600).default(0).describe(`${label}，分钟；估算值也可以。用户说的地方有同名车站或是城市名时为 0，只有找不到对应车站的具体地点（地址、景点等）才填写`),
+  minutes: z.number().int().min(0).max(600).default(0).describe(`${label}，分钟。用户说的地方有同名车站或是城市名时为 0。只有找不到对应车站的具体地点（地址、景点等）才填写，且要用地图工具（如高德地图 MCP）算出；没有地图工具时不要估算，请用户改说车站名或城市名`),
 })).min(1).max(6);
 
 tool('plan_trip',

@@ -10,6 +10,8 @@
 请按照 https://github.com/XiaoMengXinX/Rail-Planner/blob/master/mcp/llms-install.md 为我安装 rail-planner MCP 和 rail-trip skill。
 ```
 
+推荐同时安装[高德地图 MCP](https://lbs.amap.com/api/mcp-server/gettingstarted)，这样从地址、景点等具体地点出发时，也能找到附近车站并算出接驳时间，规划更精细。
+
 ## 功能
 
 - 站名、拼音、首字母和电报码都能用来找车站。

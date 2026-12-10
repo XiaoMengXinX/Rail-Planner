@@ -2,7 +2,7 @@
 
 rail-planner MCP 是为 AI 助手提供国铁出行规划能力的 MCP 服务，支持行程规划、车次时刻、列车径路、余票与票价查询。路径搜索与开行核验沿用 rail-planner 网页版的实现；时刻表取自路路通离线数据，余票、票价和开行日历来自 12306，线路与车站资料来自[中国铁路地图](https://cnrail.geogv.org/zhcn/)。
 
-配套 skill 位于 `skill/rail-trip/`，用于指导 AI 理解出行需求、确定候选车站并解读查询结果。
+配套 skill 位于 `skill/rail-trip/`，用于指导 AI 理解出行需求、确定候选车站并解读查询结果。同时配置了[高德地图 MCP](https://lbs.amap.com/api/mcp-server/gettingstarted)时，skill 会在出发地或目的地是具体地点时，用它查附近车站，并比较步行、公交地铁和打车的接驳时间；没有配置时，会请用户改说车站名或城市名。
 
 ## 让 AI 帮你安装
 
