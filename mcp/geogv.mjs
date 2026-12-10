@@ -202,11 +202,12 @@ export function analyseRoute(segments) {
 
 // `scope` lists 城际, 高铁 or line names. 城际 covers sections on lines named …城际, 高铁 sections on 高速铁路
 // lines. Sections the map has no line for are covered by 城际 when the train is a C or S train and by 高铁 when it
-// is a G train; with only line names they pass, as they cannot be checked. Returns the sections no entry covers.
+// is a G or T train (T names 300 km/h EMUs from 2026-12-28); with only line names they pass, as they cannot be
+// checked. Returns the sections no entry covers.
 export function outsideSections(code, sections, scope) {
   const names = scope.filter(item => item !== '城际' && item !== '高铁').map(scopeKey);
   const intercity = scope.includes('城际'), highSpeed = scope.includes('高铁');
-  const coversUnlisted = (intercity && 'CS'.includes(code[0])) || (highSpeed && code[0] === 'G') || (!intercity && !highSpeed);
+  const coversUnlisted = (intercity && 'CS'.includes(code[0])) || (highSpeed && 'GT'.includes(code[0])) || (!intercity && !highSpeed);
   const covered = line => line === UNLISTED ? coversUnlisted : names.includes(scopeKey(line))
     || (intercity && line.includes('城际')) || (highSpeed && load().lineTypes.get(line) === '高速铁路');
   return sections.filter(section => !section.lines.some(covered));

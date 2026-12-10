@@ -136,7 +136,7 @@ tool('plan_trip',
     minTransferMinutes: z.number().int().min(0).max(720).default(15).describe('同站换乘最少分钟数'),
     lines: z.array(z.string().min(1)).optional().describe('优先乘坐的线路范围，每一程的每个区段都要落在其中一项内：'
       + '“城际”指名为“…城际”的线路；“高铁”指高速铁路线；也可写具体线路名，如“珠机城际”“广深港高速”。'
-      + '中国铁路地图未收录线路的区段，C、S 字头车次算城际，G 字头车次算高铁，只写线路名时视为在范围内，都会在结果中标为“未收录线路”。'
+      + '中国铁路地图未收录线路的区段，C、S 字头车次算城际，G、T 字头车次算高铁，只写线路名时视为在范围内，都会在结果中标为“未收录线路”。'
       + '写了具体线路名时，用到这些线路的方案排在前面。省略表示不限线路'),
     alternatives: z.number().int().min(0).max(5).default(2).describe('给出 lines 时，另附的范围外更优方案数量上限'),
     walkTransferMinutes: z.number().int().min(0).max(720).nullable().default(20)
