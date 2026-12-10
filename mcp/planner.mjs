@@ -47,7 +47,7 @@ async function frontier(query, {start, last, deadline}, budget, search, notes) {
   return found;
 }
 
-const sectionsOf = leg => linesAlong(leg.stops.map(stop => stop.station), leg.stops.map(stop => stop.km));
+const sectionsOf = leg => linesAlong(leg.stops.map(stop => stop.station), leg.stops.map(stop => stop.km), leg.stops[0].code);
 const outsideOf = (leg, scope) => outsideSections(leg.stops[0].code, sectionsOf(leg), scope);
 
 // What the tickets of a leg allow: 'seats' when a class has seats left, 'waitlist' when none has but one takes
@@ -86,7 +86,7 @@ function planSearch(timetable, request, scope, state) {
   const {network} = timetable;
   const outsideAll = new Set(scope ? network.trains.filter(train => {
     const sections = linesAlong(train.s.map(stop => network.stations[stop[0]][0]),
-      train.d === false ? undefined : train.s.map(stop => stop[3]));
+      train.d === false ? undefined : train.s.map(stop => stop[3]), train.c[0]);
     return outsideSections(train.c[0], sections, scope).length === sections.length;
   }).map(train => train.c[0]) : []);
   const route = query => {

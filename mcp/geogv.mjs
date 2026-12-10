@@ -92,16 +92,17 @@ export function transferPairs() {
 
 // Sections of a ride named by the lines both ends of each consecutive stop pair lie on. Pairs the map has no
 // shared line for are 未收录线路. Catalog sections are named by their whole line, so a ride from 桐城东 to 太湖南
-// through the junction of 京港高速线合安段 and 安九段 stays on 京港高速线.
-export function linesAlong(names, mileage) {
+// through the junction of 京港高速线合安段 and 安九段 stays on 京港高速线. `code`, the train's code, picks between
+// lines that fit the mileage equally.
+export function linesAlong(names, mileage, code) {
   const {stationLines, stations, lines: catalog, connectionsByPair} = load();
   const features = name => stations[name]?.lines.map(({eid}) => catalog[eid]).filter(Boolean) ?? [];
   const sections = [];
   for (let i = 1; i < names.length; i++) {
     const from = names[i - 1], to = names[i];
     const before = stationLines.get(from), after = stationLines.get(to);
-    const shared = before && after ? [...before].filter(line => after.has(line)) : [];
     const km = mileage?.[i] != null && mileage[i - 1] != null ? mileage[i] - mileage[i - 1] : 0;
+    const shared = before && after ? fittingLines([...before].filter(line => after.has(line)), from, to, km, features, code) : [];
     const inferred = !shared.length && km > 0 && before && after
       ? inferSections(from, to, km, stations[from].kid, stations[to].kid, features(from), features(to), connectionsByPair)
       : [];
@@ -119,6 +120,32 @@ export function linesAlong(names, mileage) {
   }
   return sections;
 }
+
+// Of the lines both stations lie on, the ones whose distance between them fits the timetable mileage best:
+// 秦皇岛 to 唐山 is 147 km, as on 津秦高速线, while 津山线 takes 157 km. Lines that fit equally, such as 京哈线
+// and 京哈高速线 from 哈尔滨 to 哈尔滨西, go by train class: high-speed lines for EMUs, the others for
+// conventional trains. All of them when nothing tells them apart.
+function fittingLines(lines, from, to, km, features, code) {
+  if (lines.length < 2) return lines;
+  let fitting = lines;
+  if (km > 0) {
+    const ends = [from, to].map(name => load().stations[name].kid);
+    const error = new Map(lines.map(name => {
+      const line = features(from).find(feature => feature.name === name);
+      const [a, b] = ends.map(kid => line.stations.find(([, , stationKid]) => stationKid === kid)?.[1]);
+      return [name, a == null || b == null ? Infinity : Math.abs(Math.abs(b - a) - km)];
+    }));
+    const best = Math.min(...error.values());
+    if (best <= Math.max(2, km * 0.05)) fitting = lines.filter(name => error.get(name) <= best + 1);
+  }
+  if (fitting.length < 2 || !code) return fitting;
+  const highSpeed = fitting.filter(name => load().lineTypes.get(name) === '高速铁路');
+  const byClass = CONVENTIONAL.test(code) ? fitting.filter(name => !highSpeed.includes(name)) : highSpeed;
+  return byClass.length ? byClass : fitting;
+}
+
+// Conventional passenger codes. K and T are left out: from 2026-12-28 they name EMU classes.
+const CONVENTIONAL = /^([ZNVY]|\d)/;
 
 let routeNodes;
 

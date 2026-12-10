@@ -221,7 +221,7 @@ tool('train_schedule', '车次时刻表：经停站、到开时刻、里程、�
       return {
         name: record.n, codes: record.c, validFrom: String(record.f), validTo: String(record.t),
         ...(date && {runsByOfflineRules: offline, official12306: official}),
-        lines: linesAlong(record.s.map(stop => t.name(stop[0])), record.d === false ? undefined : record.s.map(stop => stop[3]))
+        lines: linesAlong(record.s.map(stop => t.name(stop[0])), record.d === false ? undefined : record.s.map(stop => stop[3]), record.c[0])
           .map(({lines, ...section}) => ({line: lines.join('/'), ...section})),
         stops: record.s.map(([station, arrival, departure, km, platform, codeIndex], i) => ({
           station: t.name(station),
