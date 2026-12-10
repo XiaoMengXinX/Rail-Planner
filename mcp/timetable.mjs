@@ -1,0 +1,166 @@
+// Loads the lltskb timetable once per process and resolves station names against it.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {convert, rollingStockLookup, unzip} from '../lib/lltskb-db.mjs';
+import {RELEASE_URL} from '../lib/release.mjs';
+import {createNetwork} from '../web/router.mjs';
+import {wasmRouter} from '../web/router-wasm.mjs';
+import {CACHE_DIR} from './cache.mjs';
+import {transferPairs} from './geogv.mjs';
+
+// The release is synced from lltskb once a day (.github/workflows/sync-lltskb.yml), so it is checked as often.
+const CHECK_INTERVAL = 86400 * 1000;
+const PACKAGE = path.join(CACHE_DIR, 'an.db');
+const RELEASE = path.join(CACHE_DIR, 'release.json');
+
+async function download(name, timeout) {
+  const response = await fetch(RELEASE_URL + name, {signal: AbortSignal.timeout(timeout)});
+  if (!response.ok) throw new Error(`时刻表数据请求失败（${response.status}）`);
+  return response;
+}
+
+// The timetable package with its release version and when the release was last asked for it. RAIL_PLANNER_DB
+// points at a local an.db, which is never rechecked. Otherwise the GitHub release copy is cached, and the release
+// is asked for its version once CHECK_INTERVAL has passed since the last check, or right away with `recheck`.
+async function readPackage(recheck = false) {
+  if (process.env.RAIL_PLANNER_DB) return {bytes: await fs.readFile(process.env.RAIL_PLANNER_DB), version: null, checked: Infinity};
+  const cached = await fs.readFile(RELEASE, 'utf8').then(JSON.parse, () => null);
+  const bytes = await fs.readFile(PACKAGE).catch(() => null);
+  if (bytes && cached && !recheck && Date.now() - cached.checked < CHECK_INTERVAL) return {bytes, ...cached};
+  try {
+    const {version} = await (await download('version.json', 15000)).json();
+    let result = bytes;
+    if (!bytes || version !== cached?.version) {
+      result = new Uint8Array(await (await download('an.db', 120000)).arrayBuffer());
+      await fs.mkdir(CACHE_DIR, {recursive: true});
+      await fs.writeFile(PACKAGE, result);
+    }
+    const checked = Date.now();
+    await fs.writeFile(RELEASE, JSON.stringify({version, checked}));
+    return {bytes: result, version, checked};
+  } catch (error) {
+    if (!bytes) throw error;
+    console.error(`Keeping the cached timetable: ${error.message}`);
+    return {bytes, version: cached?.version ?? null, checked: Date.now()};
+  }
+}
+
+export const readTimetable = async () => convert(await unzip((await readPackage()).bytes));
+
+async function build({bytes, version: release}) {
+  const wasm = fs.readFile(new URL('../web/router.wasm', import.meta.url));
+  const files = await unzip(bytes);
+  const data = convert(files);
+  const byName = new Map(), byCode = new Map();
+  data.stations.forEach(([name, , , telecode], id) => {
+    byName.set(name, id);
+    if (telecode) byCode.set(telecode, id);
+  });
+  // Stations the map links on foot join the router's station changes next to lltskb's whole-city groups.
+  const walks = new Set();
+  for (const [a, b] of transferPairs()) {
+    const [from, to] = [byName.get(a), byName.get(b)];
+    if (from === undefined || to === undefined) continue;
+    data.groups.push([from, to]);
+    walks.add(`${from}-${to}`).add(`${to}-${from}`);
+  }
+  const network = createNetwork(data);
+  const search = await wasmRouter(network, await wasm);
+  const traffic = new Array(data.stations.length).fill(0);
+  for (const train of data.trains) for (const stop of train.s) traffic[stop[0]]++;
+  return new Timetable(data.version, release, network, search, byName, byCode, traffic, walks, rollingStockLookup(files));
+}
+
+class Timetable {
+  constructor(version, release, network, search, byName, byCode, traffic, walks, rollingStock) {
+    Object.assign(this, {version, release, network, search, byName, byCode, traffic, walks, rollingStock});
+    this.queue = Promise.resolve();
+  }
+
+  // Router options for changing station: `walk` minutes between stations the map links on foot, `city` minutes
+  // between other stations of one lltskb city group; null turns either off.
+  stationChanges(walk, city) {
+    if (walk === null && city === null) return {cityTransfer: null, cityPairs: {}};
+    const cityPairs = {};
+    this.network.sameCity.forEach((others, from) => {
+      for (const to of others) {
+        const pair = `${from}-${to}`;
+        if (this.walks.has(pair)) cityPairs[pair] = walk ?? city;
+        else if (city === null) cityPairs[pair] = false;
+      }
+    });
+    return {cityTransfer: city ?? walk, cityPairs};
+  }
+
+  // Searches keep their service calendars on the shared network, so tool calls take turns using it.
+  exclusive(task) {
+    const run = this.queue.then(() => task(this.network));
+    this.queue = run.catch(() => {});
+    return run;
+  }
+
+  name(id) { return this.network.stations[id][0]; }
+  telecode(id) { return this.network.stations[id][3] || null; }
+
+  // Exact station name (a trailing 站 is ignored) or 12306 telecode.
+  resolve(text) {
+    const value = String(text).trim().replace(/站$/, '');
+    const id = this.byName.get(value) ?? this.byCode.get(value.toUpperCase());
+    if (id !== undefined) return id;
+    const similar = this.find(value, 8).map(station => station.name);
+    throw new Error(`时刻表中没有车站“${value}”${similar.length ? `，相近的有：${similar.join('、')}` : '，可能尚未开通或不办理客运'}`);
+  }
+
+  // Name substring, pinyin or initials prefix, or telecode; busier stations first.
+  find(keyword, limit = 20) {
+    const value = String(keyword).trim().replace(/站$/, '');
+    const lower = value.toLowerCase();
+    const matches = [];
+    this.network.stations.forEach(([name, pinyin, initials, telecode], id) => {
+      if (name.includes(value) || (lower && (pinyin.startsWith(lower) || initials.startsWith(lower))) || telecode === value.toUpperCase()) {
+        matches.push(id);
+      }
+    });
+    return matches.sort((a, b) => (this.name(b) === value) - (this.name(a) === value) || this.traffic[b] - this.traffic[a])
+      .slice(0, limit).map(id => this.describe(id));
+  }
+
+  describe(id) {
+    const others = this.network.sameCity[id], walks = other => this.walks.has(`${id}-${other}`);
+    return {name: this.name(id), telecode: this.telecode(id), stops: this.traffic[id],
+      transferStations: others.filter(walks).map(other => this.name(other)),
+      sameCity: others.filter(other => !walks(other)).map(other => this.name(other))};
+  }
+}
+
+// The process keeps one timetable. A call made CHECK_INTERVAL after the last check asks the release again in the
+// background and gets the current timetable at once; a newer release is built beside it and replaces it for the
+// calls after. Searches already running finish on the timetable they started with.
+let current = null, checked = 0, refreshing = null;
+
+export function timetable() {
+  if (!current) {
+    checked = Date.now();
+    const loading = readPackage().then(pkg => {
+      checked = pkg.checked;
+      return build(pkg);
+    });
+    current = loading;
+    loading.catch(() => {
+      if (current === loading) current = null;
+    });
+  } else if (!refreshing && Date.now() - checked >= CHECK_INTERVAL) {
+    checked = Date.now();
+    refreshing = refresh().catch(error => console.error(`Keeping the current timetable: ${error.message}`))
+      .finally(() => { refreshing = null; });
+  }
+  return current;
+}
+
+async function refresh() {
+  const [running, pkg] = await Promise.all([current, readPackage(true)]);
+  if (pkg.version === running.release) return;
+  const next = await build(pkg);
+  current = Promise.resolve(next);
+  console.error(`Timetable updated to release ${pkg.version}`);
+}

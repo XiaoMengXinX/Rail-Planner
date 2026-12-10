@@ -1,0 +1,157 @@
+{
+  "resultId": "plan-1",
+  "date": "2026-12-13",
+  "window": {
+    "leaveAfter": "16:59",
+    "leaveBefore": "17:01",
+    "arriveBy": "2026-12-17 23:59"
+  },
+  "timetableVersion": "20261212",
+  "options": [
+    {
+      "from": "北京南",
+      "to": "上海虹桥",
+      "depart": "17:00",
+      "arrive": "21:18",
+      "rideMinutes": 258,
+      "totalMinutes": 259,
+      "transfers": 0,
+      "km": 1318,
+      "fare": 756,
+      "legs": [
+        {
+          "train": "G25",
+          "rollingStock": "CR400BF-BS",
+          "from": "北京南",
+          "to": "上海虹桥",
+          "depart": "17:00",
+          "arrive": "21:18",
+          "minutes": 258,
+          "km": 1318,
+          "intermediateStops": 1,
+          "platform": "9",
+          "lines": [
+            {
+              "line": "京沪高速线",
+              "from": "北京南",
+              "to": "上海虹桥"
+            }
+          ],
+          "bookable": false,
+          "seats": [
+            {
+              "seat": "商务座",
+              "price": 2156,
+              "left": 0,
+              "waitlist": true
+            },
+            {
+              "seat": "一等座",
+              "price": 1033,
+              "left": 0,
+              "waitlist": true
+            },
+            {
+              "seat": "二等座",
+              "price": 626,
+              "left": 0,
+              "waitlist": true
+            },
+            {
+              "seat": "优选一等座",
+              "price": 1420,
+              "left": 0,
+              "waitlist": true
+            },
+            {
+              "seat": "无座",
+              "price": 626,
+              "left": 0
+            }
+          ],
+          "seatChange": {
+            "at": "南京南",
+            "parts": [
+              {
+                "train": "G25",
+                "from": "北京南",
+                "to": "南京南",
+                "depart": "17:00",
+                "arrive": "20:14",
+                "minutes": 194,
+                "seats": [
+                  {
+                    "seat": "商务座",
+                    "price": 1734,
+                    "left": 0,
+                    "waitlist": true
+                  },
+                  {
+                    "seat": "一等座",
+                    "price": 831,
+                    "left": 0,
+                    "waitlist": true
+                  },
+                  {
+                    "seat": "二等座",
+                    "price": 503,
+                    "left": 1
+                  },
+                  {
+                    "seat": "优选一等座",
+                    "price": 1142,
+                    "left": 0,
+                    "waitlist": true
+                  },
+                  {
+                    "seat": "无座",
+                    "price": 503,
+                    "left": 0
+                  }
+                ]
+              },
+              {
+                "train": "G25",
+                "from": "南京南",
+                "to": "上海虹桥",
+                "depart": "20:16",
+                "arrive": "21:18",
+                "minutes": 62,
+                "seats": [
+                  {
+                    "seat": "商务座",
+                    "price": 528,
+                    "left": 0,
+                    "waitlist": true
+                  },
+                  {
+                    "seat": "一等座",
+                    "price": 253,
+                    "left": 11
+                  },
+                  {
+                    "seat": "二等座",
+                    "price": 153,
+                    "left": 0,
+                    "waitlist": true
+                  },
+                  {
+                    "seat": "优选一等座",
+                    "price": 348,
+                    "left": 0,
+                    "waitlist": true
+                  },
+                  {
+                    "seat": "无座",
+                    "price": 153,
+                    "left": 0
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

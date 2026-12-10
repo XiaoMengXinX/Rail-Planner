@@ -33,6 +33,7 @@ if (BOTID) {
 
 const DAY = 1440;
 const ARRIVAL_DAYS = 5;
+// 12306 publishes trains up to 14 days ahead: on the 10th, until the 24th.
 const BOOKABLE_DAYS = 14;
 
 const $ = id => document.getElementById(id);
@@ -117,7 +118,7 @@ let arrivalOffset = isDate(params.get('arrivalDate'))
 const departPicker = datePicker($('date-field'), {
   value: () => departDate,
   min: () => today,
-  max: () => addDays(today, BOOKABLE_DAYS - 1),
+  max: () => addDays(today, BOOKABLE_DAYS),
   onChange: value => { departDate = value; syncDates(); },
 });
 const arrivalPicker = datePicker($('arrival-field'), {

@@ -1,0 +1,528 @@
+{
+  "resultId": "plan-1",
+  "date": "2026-12-12",
+  "window": {
+    "leaveAfter": "14:00",
+    "leaveBefore": "23:59",
+    "arriveBy": "2026-12-16 23:59"
+  },
+  "timetableVersion": "20261212",
+  "scope": [
+    "城际"
+  ],
+  "options": [
+    {
+      "inScope": true,
+      "from": "深圳机场",
+      "to": "琶洲",
+      "depart": "14:27",
+      "arrive": "16:32",
+      "rideMinutes": 125,
+      "totalMinutes": 152,
+      "transfers": 1,
+      "km": 91,
+      "fare": 53,
+      "legs": [
+        {
+          "train": "S4814",
+          "rollingStock": "CRH6A",
+          "from": "深圳机场",
+          "to": "东莞西",
+          "depart": "14:27",
+          "arrive": "15:03",
+          "minutes": 36,
+          "km": 58,
+          "intermediateStops": 2,
+          "lines": [
+            {
+              "line": "穗深城际线",
+              "from": "深圳机场",
+              "to": "东莞西"
+            }
+          ],
+          "bookable": true,
+          "seats": [
+            {
+              "seat": "无座",
+              "price": 34,
+              "left": "有"
+            }
+          ]
+        },
+        {
+          "train": "C4854",
+          "rollingStock": "CRH6F-A",
+          "from": "东莞西",
+          "to": "琶洲",
+          "depart": "16:00",
+          "arrive": "16:32",
+          "minutes": 32,
+          "km": 33,
+          "intermediateStops": 4,
+          "lines": [
+            {
+              "line": "广惠城际线",
+              "from": "东莞西",
+              "to": "广州莲花山"
+            },
+            {
+              "line": "琶莲城际线",
+              "from": "广州莲花山",
+              "to": "琶洲"
+            }
+          ],
+          "bookable": true,
+          "seats": [
+            {
+              "seat": "无座",
+              "price": 19,
+              "left": "有"
+            }
+          ]
+        }
+      ],
+      "changes": [
+        {
+          "at": "东莞西",
+          "waitMinutes": 57
+        }
+      ]
+    },
+    {
+      "inScope": true,
+      "from": "深圳机场",
+      "to": "琶洲",
+      "depart": "15:19",
+      "arrive": "17:00",
+      "rideMinutes": 101,
+      "totalMinutes": 180,
+      "transfers": 1,
+      "km": 115,
+      "fare": 68,
+      "legs": [
+        {
+          "train": "S4908",
+          "allCodes": [
+            "S4908",
+            "S4909"
+          ],
+          "rollingStock": "CRH6A",
+          "from": "深圳机场",
+          "to": "番禺",
+          "depart": "15:19",
+          "arrive": "16:24",
+          "minutes": 65,
+          "km": 97,
+          "intermediateStops": 4,
+          "lines": [
+            {
+              "line": "穗深城际线",
+              "from": "深圳机场",
+              "to": "虎门北"
+            },
+            {
+              "line": "穗深城际线",
+              "from": "虎门北",
+              "to": "东莞西",
+              "inferred": true
+            },
+            {
+              "line": "广惠城际线",
+              "from": "东莞西",
+              "to": "广州莲花山",
+              "inferred": true
+            },
+            {
+              "line": "广惠城际线",
+              "from": "广州莲花山",
+              "to": "番禺"
+            }
+          ],
+          "bookable": true,
+          "seats": [
+            {
+              "seat": "无座",
+              "price": 58,
+              "left": "有"
+            }
+          ]
+        },
+        {
+          "train": "C4892",
+          "rollingStock": "CRH6A",
+          "from": "番禺",
+          "to": "琶洲",
+          "depart": "16:41",
+          "arrive": "17:00",
+          "minutes": 19,
+          "km": 18,
+          "intermediateStops": 2,
+          "lines": [
+            {
+              "line": "广州东环城际线",
+              "from": "番禺",
+              "to": "琶洲"
+            }
+          ],
+          "bookable": true,
+          "seats": [
+            {
+              "seat": "无座",
+              "price": 10,
+              "left": "有"
+            }
+          ]
+        }
+      ],
+      "changes": [
+        {
+          "at": "番禺",
+          "waitMinutes": 17
+        }
+      ]
+    },
+    {
+      "inScope": true,
+      "from": "深圳机场",
+      "to": "琶洲",
+      "depart": "16:20",
+      "arrive": "17:59",
+      "rideMinutes": 99,
+      "totalMinutes": 239,
+      "transfers": 1,
+      "km": 91,
+      "fare": 53,
+      "legs": [
+        {
+          "train": "S4806",
+          "rollingStock": "CRH6A",
+          "from": "深圳机场",
+          "to": "东莞西",
+          "depart": "16:20",
+          "arrive": "16:56",
+          "minutes": 36,
+          "km": 58,
+          "intermediateStops": 2,
+          "lines": [
+            {
+              "line": "穗深城际线",
+              "from": "深圳机场",
+              "to": "东莞西"
+            }
+          ],
+          "bookable": true,
+          "seats": [
+            {
+              "seat": "无座",
+              "price": 34,
+              "left": "有"
+            }
+          ]
+        },
+        {
+          "train": "C4826",
+          "rollingStock": "CRH6A-A",
+          "from": "东莞西",
+          "to": "琶洲",
+          "depart": "17:26",
+          "arrive": "17:59",
+          "minutes": 33,
+          "km": 33,
+          "intermediateStops": 4,
+          "lines": [
+            {
+              "line": "广惠城际线",
+              "from": "东莞西",
+              "to": "广州莲花山"
+            },
+            {
+              "line": "琶莲城际线",
+              "from": "广州莲花山",
+              "to": "琶洲"
+            }
+          ],
+          "bookable": true,
+          "seats": [
+            {
+              "seat": "无座",
+              "price": 19,
+              "left": "有"
+            }
+          ]
+        }
+      ],
+      "changes": [
+        {
+          "at": "东莞西",
+          "waitMinutes": 30
+        }
+      ]
+    },
+    {
+      "inScope": true,
+      "from": "深圳机场",
+      "to": "琶洲",
+      "depart": "17:00",
+      "arrive": "18:05",
+      "rideMinutes": 65,
+      "totalMinutes": 245,
+      "transfers": 0,
+      "km": 91,
+      "fare": 54,
+      "legs": [
+        {
+          "train": "S4838",
+          "rollingStock": "CRH6A",
+          "from": "深圳机场",
+          "to": "琶洲",
+          "depart": "17:00",
+          "arrive": "18:05",
+          "minutes": 65,
+          "km": 91,
+          "intermediateStops": 3,
+          "lines": [
+            {
+              "line": "穗深城际线",
+              "from": "深圳机场",
+              "to": "虎门北"
+            },
+            {
+              "line": "穗深城际线",
+              "from": "虎门北",
+              "to": "东莞西",
+              "inferred": true
+            },
+            {
+              "line": "广惠城际线",
+              "from": "东莞西",
+              "to": "广州莲花山",
+              "inferred": true
+            },
+            {
+              "line": "琶莲城际线",
+              "from": "广州莲花山",
+              "to": "琶洲"
+            }
+          ],
+          "bookable": true,
+          "seats": [
+            {
+              "seat": "无座",
+              "price": 54,
+              "left": "有"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "inScope": true,
+      "from": "深圳机场",
+      "to": "琶洲",
+      "depart": "17:23",
+      "arrive": "19:21",
+      "rideMinutes": 118,
+      "totalMinutes": 321,
+      "transfers": 1,
+      "km": 91,
+      "fare": 53,
+      "legs": [
+        {
+          "train": "C4982",
+          "rollingStock": "CRH6F-A",
+          "from": "深圳机场",
+          "to": "东莞西",
+          "depart": "17:23",
+          "arrive": "18:30",
+          "minutes": 67,
+          "km": 58,
+          "intermediateStops": 10,
+          "lines": [
+            {
+              "line": "穗深城际线",
+              "from": "深圳机场",
+              "to": "东莞西"
+            }
+          ],
+          "bookable": true,
+          "seats": [
+            {
+              "seat": "无座",
+              "price": 34,
+              "left": "有"
+            }
+          ]
+        },
+        {
+          "train": "C4846",
+          "rollingStock": "CRH6A",
+          "from": "东莞西",
+          "to": "琶洲",
+          "depart": "18:48",
+          "arrive": "19:21",
+          "minutes": 33,
+          "km": 33,
+          "intermediateStops": 4,
+          "lines": [
+            {
+              "line": "广惠城际线",
+              "from": "东莞西",
+              "to": "广州莲花山"
+            },
+            {
+              "line": "琶莲城际线",
+              "from": "广州莲花山",
+              "to": "琶洲"
+            }
+          ],
+          "bookable": true,
+          "seats": [
+            {
+              "seat": "无座",
+              "price": 19,
+              "left": "有"
+            }
+          ]
+        }
+      ],
+      "changes": [
+        {
+          "at": "东莞西",
+          "waitMinutes": 18
+        }
+      ]
+    },
+    {
+      "inScope": false,
+      "outside": [
+        {
+          "train": "G6036",
+          "line": "广深港高速线",
+          "from": "虎门",
+          "to": "广州南"
+        }
+      ],
+      "gains": {
+        "arrivesEarlierMinutes": 23,
+        "leavesLaterMinutes": 35
+      },
+      "from": "深圳机场",
+      "to": "琶洲",
+      "depart": "20:19",
+      "arrive": "22:22",
+      "rideMinutes": 123,
+      "totalMinutes": 502,
+      "transfers": 2,
+      "km": 104,
+      "fare": 65.5,
+      "legs": [
+        {
+          "train": "S4808",
+          "rollingStock": "CRH6A",
+          "from": "深圳机场",
+          "to": "虎门北",
+          "depart": "20:19",
+          "arrive": "20:41",
+          "minutes": 22,
+          "km": 36,
+          "intermediateStops": 1,
+          "lines": [
+            {
+              "line": "穗深城际线",
+              "from": "深圳机场",
+              "to": "虎门北"
+            }
+          ],
+          "bookable": true,
+          "seats": [
+            {
+              "seat": "无座",
+              "price": 21,
+              "left": "有"
+            }
+          ]
+        },
+        {
+          "train": "G6036",
+          "rollingStock": "CR400AF-A",
+          "from": "虎门",
+          "to": "广州南",
+          "depart": "21:13",
+          "arrive": "21:30",
+          "minutes": 17,
+          "km": 50,
+          "intermediateStops": 0,
+          "platform": "2",
+          "lines": [
+            {
+              "line": "广深港高速线",
+              "from": "虎门",
+              "to": "广州南"
+            }
+          ],
+          "bookable": true,
+          "seats": [
+            {
+              "seat": "商务座",
+              "price": 99.5,
+              "left": 17
+            },
+            {
+              "seat": "一等座",
+              "price": 49.5,
+              "left": "有"
+            },
+            {
+              "seat": "二等座",
+              "price": 34.5,
+              "left": "有"
+            },
+            {
+              "seat": "无座",
+              "price": 34.5,
+              "left": 0
+            }
+          ]
+        },
+        {
+          "train": "C4864",
+          "rollingStock": "CRH6F-A",
+          "from": "番禺",
+          "to": "琶洲",
+          "depart": "22:04",
+          "arrive": "22:22",
+          "minutes": 18,
+          "km": 18,
+          "intermediateStops": 2,
+          "lines": [
+            {
+              "line": "广州东环城际线",
+              "from": "番禺",
+              "to": "琶洲"
+            }
+          ],
+          "bookable": true,
+          "seats": [
+            {
+              "seat": "无座",
+              "price": 10,
+              "left": "有"
+            }
+          ]
+        }
+      ],
+      "changes": [
+        {
+          "at": "虎门北",
+          "walkTo": "虎门",
+          "waitMinutes": 32
+        },
+        {
+          "at": "广州南",
+          "walkTo": "番禺",
+          "waitMinutes": 34
+        }
+      ]
+    }
+  ]
+}

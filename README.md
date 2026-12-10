@@ -2,12 +2,20 @@
 
 在两站之间找用时最短或里程最短的列车方案，可以限制换乘次数、最少换乘时间、最早出发时间和最晚到达时间。时刻表来自路路通的离线数据库，开行状态和票价向 12306 查询。
 
+仓库同时提供 rail-planner MCP：为 AI 助手提供国铁出行规划能力的 MCP 服务，支持行程规划、车次时刻、列车径路、余票与票价查询，安装和使用见 [mcp/README.md](mcp/README.md)。
+
+把下面这句话发给正在使用的 AI 助手，例如 Claude Code、Codex、Cursor，即可安装 MCP 和配套 skill：
+
+```text
+请按照 https://github.com/XiaoMengXinX/Rail-Planner/blob/master/mcp/llms-install.md 为我安装 rail-planner MCP 和 rail-trip skill。
+```
+
 ## 功能
 
 - 站名、拼音、首字母和电报码都能用来找车站。
-- 出发日期可选今天起 14 天，最晚到达日期最多晚 4 天，可设最早出发和最晚到达时刻。
+- 出发日期可选今天到 14 天后，与 12306 可查询的范围一致，最晚到达日期最多晚 4 天，可设最早出发和最晚到达时刻。
 - 最多换乘 0–8 次，最少换乘时间 0–720 分钟。
-- 按G、D、C、S、Z、N、V、T、K、Y等车次类型筛选，另有“仅普速”预设，包含Z、N、V、Y及过渡期的T、K、无字头车次。
+- 按G、T、K、D、C、S、Z、N、V、Y等车次类型筛选，另有“仅普速”预设，包含Z、N、V。2026年12月28日起T、K为动车组。
 - 同城换乘默认开启，默认 60 分钟，可按站对调整或移除。
 - 可切换用时最短/里程最短，可查最低票价，可开严格校验。
 - 查询条件存在 URL 片段里，复制链接即可分享。
@@ -65,4 +73,5 @@ npm test
 | `router-wasm/` | Rust 搜索器 |
 | `scripts/` | 打包、本地服务器、数据同步 |
 | `worker/` | Cloudflare Worker 中转 |
+| `mcp/` | 面向 AI 助手的铁路出行规划 MCP 服务及配套 skill，见 [mcp/README.md](mcp/README.md) |
 | `tests/` | Node 测试 |

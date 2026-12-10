@@ -111,9 +111,11 @@ test('a train 12306 does not list follows offline rules unless verification is s
 });
 
 test('cheapest seat per train is read from left-ticket rows of the exact station pair',async()=>{
-  const {parseFares}=await import('../lib/fares.mjs');
+  const {parseFares,parseLeftTickets}=await import('../lib/fares.mjs');
   const payload=JSON.parse(fs.readFileSync(new URL('./fixtures/left-ticket.json',import.meta.url)));
   assert.deepEqual(parseFares(payload,'DBN','LFN'),{G868:{seat:'二等座',price:40},D5852:{seat:'二等座',price:41}});
+  assert.deepEqual(parseLeftTickets(payload,'DBN','LFN').D5852,{departure:'11:33',arrival:'12:23',duration:'00:50',status:'预订',bookable:true,
+    seats:[{seat:'二等座',price:41,left:'有'},{seat:'一等座',price:65,left:15},{seat:'无座',price:41,left:'有'}]});
   const standing={status:true,data:{result:[['','','','K1','','','AAA','BBB',...Array(31).fill(''),'1005000300W005003000'].join('|')]}};
   assert.deepEqual(parseFares(standing,'AAA','BBB'),{K1:{seat:'硬座',price:50}});
   assert.throws(()=>parseFares({status:false},'AAA','BBB'),/未返回/);

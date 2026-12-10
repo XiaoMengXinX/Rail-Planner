@@ -1,0 +1,1859 @@
+{
+  "source": "https://railmap.geogv.org/data/wtrans2-20261125.json",
+  "zoom": 9,
+  "timetableVersion": "20261212",
+  "rules": {
+    "stationRadiusKm": 0.144,
+    "mileage": "|轨道距离 − 时刻表里程| ≤ max(1.5 km, 8%)",
+    "conventional": "证据车次全为普速（Z、N、V、Y 或纯数字）时不确认仅为高速铁路的线路",
+    "parallel": "动车组区段有多条线路相符时，取高速铁路或城际铁路",
+    "maxTiles": 9,
+    "measureTiles": 4
+  },
+  "coverage": {
+    "gapPairs": 2236,
+    "unlocated": 0,
+    "crossLine": 405,
+    "checked": 1831,
+    "noTrack": 1703,
+    "confirmed": 119,
+    "candidates": 0,
+    "tiles": 1497,
+    "tileDownloads": 138
+  },
+  "lines": [
+    {
+      "name": "沪渝蓉高速线",
+      "mapTypes": [
+        "HSR"
+      ],
+      "runs": [
+        [
+          [
+            "京山南",
+            0,
+            "d7339969cf2648b99355045acbb8a9ff"
+          ],
+          [
+            "钟祥南",
+            42.1,
+            "12dd93be60414e5085ca923f61c9f1b9"
+          ],
+          [
+            "荆门西",
+            97,
+            "1e177c40a56341aeae50d12e70d13b60"
+          ],
+          [
+            "当阳西",
+            137.9,
+            "3365b37a48a94d8c8ee7764ad13ab2b8"
+          ],
+          [
+            "宜昌北",
+            167.4,
+            "500ccaf6456f4fc585a4c63413ff2517"
+          ]
+        ]
+      ]
+    },
+    {
+      "name": "金建高速线",
+      "mapTypes": [
+        "HSR"
+      ],
+      "runs": [
+        [
+          [
+            "建德",
+            0,
+            "66542d94cbcf4ee596373d5c0094c872"
+          ],
+          [
+            "大洋",
+            22.1,
+            "02b8b827ef8c42abb83be7b72cd050e3"
+          ],
+          [
+            "兰溪东",
+            43.2,
+            "da6447384068439583b1ca31393b1f5d"
+          ]
+        ]
+      ]
+    },
+    {
+      "name": "醴茶线",
+      "mapTypes": [
+        "R"
+      ],
+      "runs": [
+        [
+          [
+            "醴陵",
+            0,
+            "4b99116eee05428c892275cc89581f20"
+          ],
+          [
+            "攸县",
+            82,
+            "e61d89279a4e4d63981622025ff13194"
+          ]
+        ]
+      ]
+    },
+    {
+      "name": "马磁线",
+      "mapTypes": [
+        "F"
+      ],
+      "runs": [
+        [
+          [
+            "和村",
+            0,
+            "daf80eae9aa04df5b84086040e1242b5"
+          ],
+          [
+            "义井",
+            6.7,
+            "0021fcc8d8a14cd29f142db88e6567db"
+          ],
+          [
+            "彭城",
+            15.7,
+            "3f56450c164c409b92f709f0fdeb9b1b"
+          ],
+          [
+            "新市区",
+            19.2,
+            "28b929555b344dbfa907be8bb340a3bf"
+          ],
+          [
+            "临水",
+            22.1,
+            "334bf43376b74fd3b5eb7d2f09144125"
+          ],
+          [
+            "新坡",
+            29.8,
+            "144a919f137f458b96ac53ddddee690c"
+          ]
+        ]
+      ]
+    },
+    {
+      "name": "琶莲城际线",
+      "mapTypes": [
+        "RR"
+      ],
+      "runs": [
+        [
+          [
+            "广州莲花山",
+            0,
+            "47e53ac41c0c4764b4bb9b34fa2eefc8"
+          ],
+          [
+            "化龙南",
+            7.8,
+            "67bb372e3c9a4d5bb0188875d4e16be3"
+          ],
+          [
+            "深井",
+            12.7,
+            "f6f7e8b55b3a4d349d14437841b3709b"
+          ],
+          [
+            "琶洲",
+            19.1,
+            "1b6ee08a3957498790354778ed5fc5e2"
+          ]
+        ]
+      ]
+    },
+    {
+      "name": "盘兴高速线",
+      "mapTypes": [
+        "HSR"
+      ],
+      "runs": [
+        [
+          [
+            "盘州",
+            0,
+            "24bc78ed9e2042eba58199a6bcfc2fcb"
+          ],
+          [
+            "保田",
+            56.3,
+            "dad081aa9c524b4bba66d7a684a8a22a"
+          ],
+          [
+            "兴义南",
+            99.5,
+            "6fcddd0ae3094bc4a8d0ce421761b091"
+          ]
+        ]
+      ]
+    },
+    {
+      "name": "天蒲线",
+      "mapTypes": [
+        "F",
+        "RR"
+      ],
+      "runs": [
+        [
+          [
+            "蒲江",
+            0,
+            "a9606d47416f4f4cb58215d345f6adde"
+          ],
+          [
+            "寿安",
+            12.4,
+            "9ff919579fcb45439d7b6b3498e967c7"
+          ],
+          [
+            "新津南",
+            40.5,
+            "9202d1e5990b4eb38103d7c2e356e870"
+          ]
+        ]
+      ]
+    },
+    {
+      "name": "忻河线",
+      "mapTypes": [
+        "R"
+      ],
+      "runs": [
+        [
+          [
+            "定襄",
+            0,
+            "883c73f48d434f71b2c06fa758bcd7fa"
+          ],
+          [
+            "忻州",
+            21.3,
+            "7d71fc7d11454a7a95a82c02cc986beb"
+          ]
+        ]
+      ]
+    },
+    {
+      "name": "长沙西城际线",
+      "mapTypes": [
+        "RR"
+      ],
+      "runs": [
+        [
+          [
+            "开福寺",
+            0,
+            "7ffa370c03c249c79b60ed176d50839f"
+          ],
+          [
+            "观沙岭",
+            3.1,
+            "e39ffc7394394426b2505013b747f88b"
+          ],
+          [
+            "八方山",
+            4.8,
+            "bf5bc6f2cefe44589538b57730447b26"
+          ],
+          [
+            "谷山",
+            7.5,
+            "07f94f214f2b4a1aa01794d58a2291de"
+          ],
+          [
+            "尖山",
+            9.6,
+            "3bc4deeb27a24222be4cb9c21e04fba2"
+          ],
+          [
+            "麓谷",
+            12.3,
+            "a4c40dde06a346e7840855e3c4653f27"
+          ]
+        ]
+      ]
+    }
+  ],
+  "links": [
+    {
+      "line": "广清城际线",
+      "station": "白云湖",
+      "kid": "7e12e1bfa93044bc8db34ea95ab8a719",
+      "evidence": [
+        {
+          "trains": [
+            "C4902",
+            "C4903",
+            "C4904"
+          ],
+          "from": "江高",
+          "to": "白云湖",
+          "km": 6,
+          "trackKm": 6.3
+        },
+        {
+          "trains": [
+            "C4902",
+            "C4903",
+            "C4904"
+          ],
+          "from": "白云湖",
+          "to": "广州白云",
+          "km": 4,
+          "trackKm": 4.1
+        }
+      ],
+      "catalog": true
+    },
+    {
+      "line": "广清城际线",
+      "station": "飞霞",
+      "kid": "9609e11e67e0475cb3f1e0a900767bcc",
+      "evidence": [
+        {
+          "trains": [
+            "C4813",
+            "C4828",
+            "C4902"
+          ],
+          "from": "洲心",
+          "to": "飞霞",
+          "km": 10,
+          "trackKm": 10.4
+        },
+        {
+          "trains": [
+            "S4702",
+            "S4703",
+            "S4704"
+          ],
+          "from": "飞霞",
+          "to": "清城",
+          "km": 20,
+          "trackKm": 19.8
+        }
+      ],
+      "catalog": true
+    },
+    {
+      "line": "广清城际线",
+      "station": "广州白云",
+      "kid": "eb5616864ddd40c78d08b0bdbb6f4493",
+      "evidence": [
+        {
+          "trains": [
+            "C4902",
+            "C4903",
+            "C4904"
+          ],
+          "from": "白云湖",
+          "to": "广州白云",
+          "km": 4,
+          "trackKm": 4.1
+        }
+      ],
+      "catalog": true
+    },
+    {
+      "line": "广清城际线",
+      "station": "江高",
+      "kid": "12b1b7ab50f6464eb1c19563aa4d9259",
+      "evidence": [
+        {
+          "trains": [
+            "C4902",
+            "C4903",
+            "C4904"
+          ],
+          "from": "神山",
+          "to": "江高",
+          "km": 7,
+          "trackKm": 6.6
+        },
+        {
+          "trains": [
+            "C4902",
+            "C4903",
+            "C4904"
+          ],
+          "from": "江高",
+          "to": "白云湖",
+          "km": 6,
+          "trackKm": 6.3
+        }
+      ],
+      "catalog": true
+    },
+    {
+      "line": "广清城际线",
+      "station": "神山",
+      "kid": "67ea1f79010745c69d841d3d13f5a7a2",
+      "evidence": [
+        {
+          "trains": [
+            "C4902",
+            "C4903",
+            "C4904"
+          ],
+          "from": "花都",
+          "to": "神山",
+          "km": 5,
+          "trackKm": 5.6
+        },
+        {
+          "trains": [
+            "C4902",
+            "C4903",
+            "C4904"
+          ],
+          "from": "神山",
+          "to": "江高",
+          "km": 7,
+          "trackKm": 6.6
+        }
+      ],
+      "catalog": true
+    },
+    {
+      "line": "广清城际线",
+      "station": "燕湖",
+      "kid": "f88a77baf2924264a7a21122d1653b8c",
+      "evidence": [
+        {
+          "trains": [
+            "C4813",
+            "C4828",
+            "C4902"
+          ],
+          "from": "清城",
+          "to": "燕湖",
+          "km": 3,
+          "trackKm": 3.6
+        },
+        {
+          "trains": [
+            "C4813",
+            "C4828",
+            "C4902"
+          ],
+          "from": "燕湖",
+          "to": "洲心",
+          "km": 6,
+          "trackKm": 5.8
+        }
+      ],
+      "catalog": true
+    },
+    {
+      "line": "广清城际线",
+      "station": "洲心",
+      "kid": "aaa8b6bea40740f8a2591ee10d9ce695",
+      "evidence": [
+        {
+          "trains": [
+            "C4813",
+            "C4828",
+            "C4902"
+          ],
+          "from": "燕湖",
+          "to": "洲心",
+          "km": 6,
+          "trackKm": 5.8
+        },
+        {
+          "trains": [
+            "C4813",
+            "C4828",
+            "C4902"
+          ],
+          "from": "洲心",
+          "to": "飞霞",
+          "km": 10,
+          "trackKm": 10.4
+        }
+      ],
+      "catalog": true
+    },
+    {
+      "line": "沪渝蓉高速线",
+      "station": "当阳西",
+      "kid": "3365b37a48a94d8c8ee7764ad13ab2b8",
+      "evidence": [
+        {
+          "trains": [
+            "G1027",
+            "G1032",
+            "G1736"
+          ],
+          "from": "当阳西",
+          "to": "荆门西",
+          "km": 41,
+          "trackKm": 40.9
+        },
+        {
+          "trains": [
+            "G1515",
+            "G1516"
+          ],
+          "from": "钟祥南",
+          "to": "当阳西",
+          "km": 96,
+          "trackKm": 95.9
+        },
+        {
+          "trains": [
+            "G1027",
+            "G1032",
+            "G1515"
+          ],
+          "from": "宜昌北",
+          "to": "当阳西",
+          "km": 29,
+          "trackKm": 29.5
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "沪渝蓉高速线",
+      "station": "京山南",
+      "kid": "d7339969cf2648b99355045acbb8a9ff",
+      "evidence": [
+        {
+          "trains": [
+            "G1027",
+            "G1032",
+            "G1515"
+          ],
+          "from": "钟祥南",
+          "to": "京山南",
+          "km": 41,
+          "trackKm": 42.1
+        },
+        {
+          "trains": [
+            "G1136",
+            "G1735",
+            "G2039"
+          ],
+          "from": "京山南",
+          "to": "荆门西",
+          "km": 96,
+          "trackKm": 97.1
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "沪渝蓉高速线",
+      "station": "荆门西",
+      "kid": "1e177c40a56341aeae50d12e70d13b60",
+      "evidence": [
+        {
+          "trains": [
+            "G1027",
+            "G1032",
+            "G1736"
+          ],
+          "from": "当阳西",
+          "to": "荆门西",
+          "km": 41,
+          "trackKm": 40.9
+        },
+        {
+          "trains": [
+            "G1027",
+            "G1032",
+            "G1143"
+          ],
+          "from": "荆门西",
+          "to": "钟祥南",
+          "km": 55,
+          "trackKm": 54.9
+        },
+        {
+          "trains": [
+            "G1136",
+            "G1735",
+            "G2039"
+          ],
+          "from": "京山南",
+          "to": "荆门西",
+          "km": 96,
+          "trackKm": 97.1
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "沪渝蓉高速线",
+      "station": "宜昌北",
+      "kid": "500ccaf6456f4fc585a4c63413ff2517",
+      "evidence": [
+        {
+          "trains": [
+            "G1027",
+            "G1032",
+            "G1515"
+          ],
+          "from": "宜昌北",
+          "to": "当阳西",
+          "km": 29,
+          "trackKm": 29.5
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "沪渝蓉高速线",
+      "station": "钟祥南",
+      "kid": "12dd93be60414e5085ca923f61c9f1b9",
+      "evidence": [
+        {
+          "trains": [
+            "G1027",
+            "G1032",
+            "G1143"
+          ],
+          "from": "荆门西",
+          "to": "钟祥南",
+          "km": 55,
+          "trackKm": 54.9
+        },
+        {
+          "trains": [
+            "G1027",
+            "G1032",
+            "G1515"
+          ],
+          "from": "钟祥南",
+          "to": "京山南",
+          "km": 41,
+          "trackKm": 42.1
+        },
+        {
+          "trains": [
+            "G1515",
+            "G1516"
+          ],
+          "from": "钟祥南",
+          "to": "当阳西",
+          "km": 96,
+          "trackKm": 95.9
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "金建高速线",
+      "station": "大洋",
+      "kid": "02b8b827ef8c42abb83be7b72cd050e3",
+      "evidence": [
+        {
+          "trains": [
+            "C2401",
+            "C2402",
+            "C3221"
+          ],
+          "from": "兰溪东",
+          "to": "大洋",
+          "km": 21,
+          "trackKm": 21.1
+        },
+        {
+          "trains": [
+            "C2401",
+            "C2402",
+            "C3221"
+          ],
+          "from": "大洋",
+          "to": "建德",
+          "km": 22,
+          "trackKm": 22.1
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "金建高速线",
+      "station": "建德",
+      "kid": "66542d94cbcf4ee596373d5c0094c872",
+      "evidence": [
+        {
+          "trains": [
+            "C2401",
+            "C2402",
+            "C3221"
+          ],
+          "from": "大洋",
+          "to": "建德",
+          "km": 22,
+          "trackKm": 22.1
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "金建高速线",
+      "station": "兰溪东",
+      "kid": "da6447384068439583b1ca31393b1f5d",
+      "evidence": [
+        {
+          "trains": [
+            "C2401",
+            "C2402",
+            "C3221"
+          ],
+          "from": "兰溪东",
+          "to": "大洋",
+          "km": 21,
+          "trackKm": 21.1
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "京唐城际线",
+      "station": "北京通州",
+      "kid": "f30f60f2a7b14b1e95c4a78d0d930b9b",
+      "evidence": [
+        {
+          "trains": [
+            "G6745",
+            "G6746",
+            "G6747"
+          ],
+          "from": "北京通州",
+          "to": "燕郊",
+          "km": 11,
+          "trackKm": 11.4
+        },
+        {
+          "trains": [
+            "G6749",
+            "G6755",
+            "G7874"
+          ],
+          "from": "北京通州",
+          "to": "宝坻",
+          "km": 69,
+          "trackKm": 69.3
+        },
+        {
+          "trains": [
+            "G6750"
+          ],
+          "from": "玉田南",
+          "to": "北京通州",
+          "km": 115,
+          "trackKm": 115.4
+        },
+        {
+          "trains": [
+            "G6754",
+            "G6756",
+            "G6757"
+          ],
+          "from": "大厂",
+          "to": "北京通州",
+          "km": 22,
+          "trackKm": 22.1
+        },
+        {
+          "trains": [
+            "G6758"
+          ],
+          "from": "香河",
+          "to": "北京通州",
+          "km": 46,
+          "trackKm": 46.9
+        }
+      ],
+      "catalog": true
+    },
+    {
+      "line": "醴茶线",
+      "station": "醴陵",
+      "kid": "4b99116eee05428c892275cc89581f20",
+      "evidence": [
+        {
+          "trains": [
+            "V3219",
+            "V3220"
+          ],
+          "from": "醴陵",
+          "to": "攸县",
+          "km": 81,
+          "trackKm": 82
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "醴茶线",
+      "station": "攸县",
+      "kid": "e61d89279a4e4d63981622025ff13194",
+      "evidence": [
+        {
+          "trains": [
+            "V3219",
+            "V3220"
+          ],
+          "from": "醴陵",
+          "to": "攸县",
+          "km": 81,
+          "trackKm": 82
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "马磁线",
+      "station": "和村",
+      "kid": "daf80eae9aa04df5b84086040e1242b5",
+      "evidence": [
+        {
+          "trains": [
+            "V7623",
+            "V7624",
+            "V7625"
+          ],
+          "from": "义井",
+          "to": "和村",
+          "km": 6,
+          "trackKm": 6.7
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "马磁线",
+      "station": "临水",
+      "kid": "334bf43376b74fd3b5eb7d2f09144125",
+      "evidence": [
+        {
+          "trains": [
+            "V7623",
+            "V7624",
+            "V7625"
+          ],
+          "from": "新坡",
+          "to": "临水",
+          "km": 7,
+          "trackKm": 7.7
+        },
+        {
+          "trains": [
+            "V7623",
+            "V7624",
+            "V7625"
+          ],
+          "from": "临水",
+          "to": "新市区",
+          "km": 3,
+          "trackKm": 2.9
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "马磁线",
+      "station": "彭城",
+      "kid": "3f56450c164c409b92f709f0fdeb9b1b",
+      "evidence": [
+        {
+          "trains": [
+            "V7623",
+            "V7624",
+            "V7625"
+          ],
+          "from": "新市区",
+          "to": "彭城",
+          "km": 3,
+          "trackKm": 3.5
+        },
+        {
+          "trains": [
+            "V7623",
+            "V7624",
+            "V7625"
+          ],
+          "from": "彭城",
+          "to": "义井",
+          "km": 10,
+          "trackKm": 9
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "马磁线",
+      "station": "新坡",
+      "kid": "144a919f137f458b96ac53ddddee690c",
+      "evidence": [
+        {
+          "trains": [
+            "V7623",
+            "V7624",
+            "V7625"
+          ],
+          "from": "新坡",
+          "to": "临水",
+          "km": 7,
+          "trackKm": 7.7
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "马磁线",
+      "station": "新市区",
+      "kid": "28b929555b344dbfa907be8bb340a3bf",
+      "evidence": [
+        {
+          "trains": [
+            "V7623",
+            "V7624",
+            "V7625"
+          ],
+          "from": "临水",
+          "to": "新市区",
+          "km": 3,
+          "trackKm": 2.9
+        },
+        {
+          "trains": [
+            "V7623",
+            "V7624",
+            "V7625"
+          ],
+          "from": "新市区",
+          "to": "彭城",
+          "km": 3,
+          "trackKm": 3.5
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "马磁线",
+      "station": "义井",
+      "kid": "0021fcc8d8a14cd29f142db88e6567db",
+      "evidence": [
+        {
+          "trains": [
+            "V7623",
+            "V7624",
+            "V7625"
+          ],
+          "from": "义井",
+          "to": "和村",
+          "km": 6,
+          "trackKm": 6.7
+        },
+        {
+          "trains": [
+            "V7623",
+            "V7624",
+            "V7625"
+          ],
+          "from": "彭城",
+          "to": "义井",
+          "km": 10,
+          "trackKm": 9
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "南凭高速线",
+      "station": "龙州",
+      "kid": "207dc79a65a24416a1dca70afed32762",
+      "evidence": [
+        {
+          "trains": [
+            "D8365",
+            "D8366",
+            "D8369"
+          ],
+          "from": "宁明东",
+          "to": "龙州",
+          "km": 35,
+          "trackKm": 35.1
+        },
+        {
+          "trains": [
+            "D8365",
+            "D8366",
+            "D8369"
+          ],
+          "from": "龙州",
+          "to": "凭祥东",
+          "km": 25,
+          "trackKm": 26
+        }
+      ],
+      "catalog": true
+    },
+    {
+      "line": "南凭高速线",
+      "station": "宁明东",
+      "kid": "3a3efeb20fc44e09a71f718f12b3e112",
+      "evidence": [
+        {
+          "trains": [
+            "D8365",
+            "D8366",
+            "D8369"
+          ],
+          "from": "崇左南",
+          "to": "宁明东",
+          "km": 21,
+          "trackKm": 21
+        },
+        {
+          "trains": [
+            "D8365",
+            "D8366",
+            "D8369"
+          ],
+          "from": "宁明东",
+          "to": "龙州",
+          "km": 35,
+          "trackKm": 35.1
+        }
+      ],
+      "catalog": true
+    },
+    {
+      "line": "南凭高速线",
+      "station": "凭祥东",
+      "kid": "b374d90b3de6417a8262d77161997bb7",
+      "evidence": [
+        {
+          "trains": [
+            "D8484",
+            "D8485"
+          ],
+          "from": "凭祥东",
+          "to": "崇左南",
+          "km": 81,
+          "trackKm": 82.2
+        },
+        {
+          "trains": [
+            "D8365",
+            "D8366",
+            "D8369"
+          ],
+          "from": "龙州",
+          "to": "凭祥东",
+          "km": 25,
+          "trackKm": 26
+        }
+      ],
+      "catalog": true
+    },
+    {
+      "line": "宁西线西合段",
+      "station": "商洛北",
+      "kid": "e6be5719020d4a4aba2d85ba5e0f27be",
+      "evidence": [
+        {
+          "trains": [
+            "C177",
+            "V1040",
+            "V1296"
+          ],
+          "from": "商洛北",
+          "to": "渭南西",
+          "km": 121,
+          "trackKm": 118
+        },
+        {
+          "trains": [
+            "C177",
+            "V1040",
+            "V1309"
+          ],
+          "from": "丹凤",
+          "to": "商洛北",
+          "km": 47,
+          "trackKm": 47.5
+        },
+        {
+          "trains": [
+            "V1296",
+            "V7547"
+          ],
+          "from": "商洛",
+          "to": "商洛北",
+          "km": 8,
+          "trackKm": 8.7
+        },
+        {
+          "trains": [
+            "V7547"
+          ],
+          "from": "商洛北",
+          "to": "砚川",
+          "km": 22,
+          "trackKm": 21.8
+        },
+        {
+          "trains": [
+            "V772"
+          ],
+          "from": "西峡",
+          "to": "商洛北",
+          "km": 172,
+          "trackKm": 172.5
+        }
+      ],
+      "catalog": true
+    },
+    {
+      "line": "琶莲城际线",
+      "station": "广州莲花山",
+      "kid": "47e53ac41c0c4764b4bb9b34fa2eefc8",
+      "evidence": [
+        {
+          "trains": [
+            "C4803",
+            "C4804",
+            "C4805"
+          ],
+          "from": "化龙南",
+          "to": "广州莲花山",
+          "km": 7,
+          "trackKm": 7.8
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "琶莲城际线",
+      "station": "化龙南",
+      "kid": "67bb372e3c9a4d5bb0188875d4e16be3",
+      "evidence": [
+        {
+          "trains": [
+            "C4803",
+            "C4804",
+            "C4805"
+          ],
+          "from": "深井",
+          "to": "化龙南",
+          "km": 5,
+          "trackKm": 4.9
+        },
+        {
+          "trains": [
+            "C4803",
+            "C4804",
+            "C4805"
+          ],
+          "from": "化龙南",
+          "to": "广州莲花山",
+          "km": 7,
+          "trackKm": 7.8
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "琶莲城际线",
+      "station": "琶洲",
+      "kid": "1b6ee08a3957498790354778ed5fc5e2",
+      "evidence": [
+        {
+          "trains": [
+            "C4803",
+            "C4804",
+            "C4805"
+          ],
+          "from": "琶洲",
+          "to": "深井",
+          "km": 6,
+          "trackKm": 6.4
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "琶莲城际线",
+      "station": "深井",
+      "kid": "f6f7e8b55b3a4d349d14437841b3709b",
+      "evidence": [
+        {
+          "trains": [
+            "C4803",
+            "C4804",
+            "C4805"
+          ],
+          "from": "琶洲",
+          "to": "深井",
+          "km": 6,
+          "trackKm": 6.4
+        },
+        {
+          "trains": [
+            "C4803",
+            "C4804",
+            "C4805"
+          ],
+          "from": "深井",
+          "to": "化龙南",
+          "km": 5,
+          "trackKm": 4.9
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "盘兴高速线",
+      "station": "保田",
+      "kid": "dad081aa9c524b4bba66d7a684a8a22a",
+      "evidence": [
+        {
+          "trains": [
+            "G2939",
+            "G2940",
+            "G4870"
+          ],
+          "from": "盘州",
+          "to": "保田",
+          "km": 56,
+          "trackKm": 56.3
+        },
+        {
+          "trains": [
+            "G2939",
+            "G2940",
+            "G4870"
+          ],
+          "from": "保田",
+          "to": "兴义南",
+          "km": 43,
+          "trackKm": 43.2
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "盘兴高速线",
+      "station": "盘州",
+      "kid": "24bc78ed9e2042eba58199a6bcfc2fcb",
+      "evidence": [
+        {
+          "trains": [
+            "G1768",
+            "G2332",
+            "G2993"
+          ],
+          "from": "兴义南",
+          "to": "盘州",
+          "km": 99,
+          "trackKm": 99.5
+        },
+        {
+          "trains": [
+            "G2939",
+            "G2940",
+            "G4870"
+          ],
+          "from": "盘州",
+          "to": "保田",
+          "km": 56,
+          "trackKm": 56.3
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "盘兴高速线",
+      "station": "兴义南",
+      "kid": "6fcddd0ae3094bc4a8d0ce421761b091",
+      "evidence": [
+        {
+          "trains": [
+            "G1768",
+            "G2332",
+            "G2993"
+          ],
+          "from": "兴义南",
+          "to": "盘州",
+          "km": 99,
+          "trackKm": 99.5
+        },
+        {
+          "trains": [
+            "G2939",
+            "G2940",
+            "G4870"
+          ],
+          "from": "保田",
+          "to": "兴义南",
+          "km": 43,
+          "trackKm": 43.2
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "天蒲线",
+      "station": "蒲江",
+      "kid": "a9606d47416f4f4cb58215d345f6adde",
+      "evidence": [
+        {
+          "trains": [
+            "C6142",
+            "C6145",
+            "C6146"
+          ],
+          "from": "寿安",
+          "to": "蒲江",
+          "km": 12,
+          "trackKm": 12.4
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "天蒲线",
+      "station": "寿安",
+      "kid": "9ff919579fcb45439d7b6b3498e967c7",
+      "evidence": [
+        {
+          "trains": [
+            "C6141",
+            "C6142",
+            "C6146"
+          ],
+          "from": "寿安",
+          "to": "新津南",
+          "km": 28,
+          "trackKm": 28.1
+        },
+        {
+          "trains": [
+            "C6142",
+            "C6145",
+            "C6146"
+          ],
+          "from": "寿安",
+          "to": "蒲江",
+          "km": 12,
+          "trackKm": 12.4
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "天蒲线",
+      "station": "新津南",
+      "kid": "9202d1e5990b4eb38103d7c2e356e870",
+      "evidence": [
+        {
+          "trains": [
+            "C6141",
+            "C6142",
+            "C6146"
+          ],
+          "from": "寿安",
+          "to": "新津南",
+          "km": 28,
+          "trackKm": 28.1
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "忻河线",
+      "station": "定襄",
+      "kid": "883c73f48d434f71b2c06fa758bcd7fa",
+      "evidence": [
+        {
+          "trains": [
+            "V7531",
+            "V7532"
+          ],
+          "from": "忻州",
+          "to": "定襄",
+          "km": 22,
+          "trackKm": 21.3
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "忻河线",
+      "station": "忻州",
+      "kid": "7d71fc7d11454a7a95a82c02cc986beb",
+      "evidence": [
+        {
+          "trains": [
+            "V7531",
+            "V7532"
+          ],
+          "from": "忻州",
+          "to": "定襄",
+          "km": 22,
+          "trackKm": 21.3
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "渝厦高速线渝常段",
+      "station": "水江西",
+      "kid": "76807e3c65304c89b14ca66321004d4d",
+      "evidence": [
+        {
+          "trains": [
+            "C6401",
+            "G2432",
+            "G2435"
+          ],
+          "from": "水江西",
+          "to": "彭水西",
+          "km": 92,
+          "trackKm": 92.6
+        },
+        {
+          "trains": [
+            "C6401",
+            "G2434"
+          ],
+          "from": "南川北",
+          "to": "水江西",
+          "km": 18,
+          "trackKm": 17.8
+        },
+        {
+          "trains": [
+            "D3970",
+            "G2437",
+            "G2448"
+          ],
+          "from": "武隆南",
+          "to": "水江西",
+          "km": 60,
+          "trackKm": 61.3
+        },
+        {
+          "trains": [
+            "G2373",
+            "G2434"
+          ],
+          "from": "水江西",
+          "to": "黔江",
+          "km": 165,
+          "trackKm": 165.1
+        },
+        {
+          "trains": [
+            "G2432",
+            "G2437",
+            "G8601"
+          ],
+          "from": "水江西",
+          "to": "巴南",
+          "km": 61,
+          "trackKm": 61.2
+        },
+        {
+          "trains": [
+            "G2441"
+          ],
+          "from": "水江西",
+          "to": "咸丰",
+          "km": 204,
+          "trackKm": 204.4
+        }
+      ],
+      "catalog": true
+    },
+    {
+      "line": "长沙西城际线",
+      "station": "八方山",
+      "kid": "bf5bc6f2cefe44589538b57730447b26",
+      "evidence": [
+        {
+          "trains": [
+            "C7760",
+            "C7931",
+            "C7944"
+          ],
+          "from": "八方山",
+          "to": "尖山",
+          "km": 5,
+          "trackKm": 4.8
+        },
+        {
+          "trains": [
+            "C7931",
+            "C7935",
+            "C7957"
+          ],
+          "from": "八方山",
+          "to": "观沙岭",
+          "km": 1,
+          "trackKm": 1.7
+        },
+        {
+          "trains": [
+            "C7935",
+            "C7957",
+            "S6811"
+          ],
+          "from": "谷山",
+          "to": "八方山",
+          "km": 3,
+          "trackKm": 2.7
+        },
+        {
+          "trains": [
+            "S6802",
+            "S6810",
+            "S6818"
+          ],
+          "from": "八方山",
+          "to": "麓谷",
+          "km": 8,
+          "trackKm": 7.5
+        },
+        {
+          "trains": [
+            "S6805",
+            "S6820",
+            "S7001"
+          ],
+          "from": "八方山",
+          "to": "开福寺",
+          "km": 4,
+          "trackKm": 4.7
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "长沙西城际线",
+      "station": "谷山",
+      "kid": "07f94f214f2b4a1aa01794d58a2291de",
+      "evidence": [
+        {
+          "trains": [
+            "C7756",
+            "S6811",
+            "S6816"
+          ],
+          "from": "谷山",
+          "to": "麓谷",
+          "km": 5,
+          "trackKm": 4.8
+        },
+        {
+          "trains": [
+            "C7935",
+            "S6806",
+            "S6817"
+          ],
+          "from": "尖山",
+          "to": "谷山",
+          "km": 2,
+          "trackKm": 2.1
+        },
+        {
+          "trains": [
+            "C7935",
+            "C7957",
+            "S6811"
+          ],
+          "from": "谷山",
+          "to": "八方山",
+          "km": 3,
+          "trackKm": 2.7
+        },
+        {
+          "trains": [
+            "S6816",
+            "S7002"
+          ],
+          "from": "观沙岭",
+          "to": "谷山",
+          "km": 4,
+          "trackKm": 4.3
+        },
+        {
+          "trains": [
+            "S7018",
+            "S7802"
+          ],
+          "from": "开福寺",
+          "to": "谷山",
+          "km": 7,
+          "trackKm": 7.4
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "长沙西城际线",
+      "station": "观沙岭",
+      "kid": "e39ffc7394394426b2505013b747f88b",
+      "evidence": [
+        {
+          "trains": [
+            "C7931",
+            "C7935",
+            "C7957"
+          ],
+          "from": "八方山",
+          "to": "观沙岭",
+          "km": 1,
+          "trackKm": 1.7
+        },
+        {
+          "trains": [
+            "C7946",
+            "C7949",
+            "C7957"
+          ],
+          "from": "开福寺",
+          "to": "观沙岭",
+          "km": 3,
+          "trackKm": 3.1
+        },
+        {
+          "trains": [
+            "C7958",
+            "S6815",
+            "S6824"
+          ],
+          "from": "观沙岭",
+          "to": "尖山",
+          "km": 6,
+          "trackKm": 6.5
+        },
+        {
+          "trains": [
+            "S6808",
+            "S6812",
+            "S6814"
+          ],
+          "from": "观沙岭",
+          "to": "麓谷",
+          "km": 9,
+          "trackKm": 9.2
+        },
+        {
+          "trains": [
+            "S6816",
+            "S7002"
+          ],
+          "from": "观沙岭",
+          "to": "谷山",
+          "km": 4,
+          "trackKm": 4.3
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "长沙西城际线",
+      "station": "尖山",
+      "kid": "3bc4deeb27a24222be4cb9c21e04fba2",
+      "evidence": [
+        {
+          "trains": [
+            "C7760",
+            "C7931",
+            "C7944"
+          ],
+          "from": "八方山",
+          "to": "尖山",
+          "km": 5,
+          "trackKm": 4.8
+        },
+        {
+          "trains": [
+            "C7771",
+            "S7020",
+            "S7823"
+          ],
+          "from": "尖山",
+          "to": "开福寺",
+          "km": 9,
+          "trackKm": 9.5
+        },
+        {
+          "trains": [
+            "C7935",
+            "S6801",
+            "S6805"
+          ],
+          "from": "麓谷",
+          "to": "尖山",
+          "km": 3,
+          "trackKm": 2.7
+        },
+        {
+          "trains": [
+            "C7935",
+            "S6806",
+            "S6817"
+          ],
+          "from": "尖山",
+          "to": "谷山",
+          "km": 2,
+          "trackKm": 2.1
+        },
+        {
+          "trains": [
+            "C7958",
+            "S6815",
+            "S6824"
+          ],
+          "from": "观沙岭",
+          "to": "尖山",
+          "km": 6,
+          "trackKm": 6.5
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "长沙西城际线",
+      "station": "开福寺",
+      "kid": "7ffa370c03c249c79b60ed176d50839f",
+      "evidence": [
+        {
+          "trains": [
+            "C7771",
+            "S7020",
+            "S7823"
+          ],
+          "from": "尖山",
+          "to": "开福寺",
+          "km": 9,
+          "trackKm": 9.5
+        },
+        {
+          "trains": [
+            "C7946",
+            "C7949",
+            "C7957"
+          ],
+          "from": "开福寺",
+          "to": "观沙岭",
+          "km": 3,
+          "trackKm": 3.1
+        },
+        {
+          "trains": [
+            "S6805",
+            "S6820",
+            "S7001"
+          ],
+          "from": "八方山",
+          "to": "开福寺",
+          "km": 4,
+          "trackKm": 4.7
+        },
+        {
+          "trains": [
+            "S7018",
+            "S7802"
+          ],
+          "from": "开福寺",
+          "to": "谷山",
+          "km": 7,
+          "trackKm": 7.4
+        },
+        {
+          "trains": [
+            "S7825"
+          ],
+          "from": "麓谷",
+          "to": "开福寺",
+          "km": 12,
+          "trackKm": 12.2
+        }
+      ],
+      "catalog": false
+    },
+    {
+      "line": "长沙西城际线",
+      "station": "麓谷",
+      "kid": "a4c40dde06a346e7840855e3c4653f27",
+      "evidence": [
+        {
+          "trains": [
+            "C7756",
+            "S6811",
+            "S6816"
+          ],
+          "from": "谷山",
+          "to": "麓谷",
+          "km": 5,
+          "trackKm": 4.8
+        },
+        {
+          "trains": [
+            "C7935",
+            "S6801",
+            "S6805"
+          ],
+          "from": "麓谷",
+          "to": "尖山",
+          "km": 3,
+          "trackKm": 2.7
+        },
+        {
+          "trains": [
+            "S6802",
+            "S6810",
+            "S6818"
+          ],
+          "from": "八方山",
+          "to": "麓谷",
+          "km": 8,
+          "trackKm": 7.5
+        },
+        {
+          "trains": [
+            "S6808",
+            "S6812",
+            "S6814"
+          ],
+          "from": "观沙岭",
+          "to": "麓谷",
+          "km": 9,
+          "trackKm": 9.2
+        },
+        {
+          "trains": [
+            "S7825"
+          ],
+          "from": "麓谷",
+          "to": "开福寺",
+          "km": 12,
+          "trackKm": 12.2
+        }
+      ],
+      "catalog": false
+    }
+  ],
+  "candidates": []
+}

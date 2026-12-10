@@ -1,0 +1,66 @@
+{
+  "resultId": "route-1",
+  "train": "G1262",
+  "date": "2026-12-12",
+  "source": "12306",
+  "lineSource": "cnrail",
+  "segments": [
+    {
+      "from": "胜芳",
+      "to": "霸州西",
+      "index": 23,
+      "lineCandidates": [
+        "津霸客运专线"
+      ]
+    },
+    {
+      "from": "霸州西",
+      "to": "白沟",
+      "index": 24,
+      "lineCandidates": [
+        "霸徐线"
+      ]
+    },
+    {
+      "from": "白沟",
+      "to": "白洋淀",
+      "index": 25,
+      "lineCandidates": [
+        "霸徐线"
+      ]
+    },
+    {
+      "from": "白洋淀",
+      "to": "徐水东",
+      "index": 26,
+      "lineCandidates": [
+        "霸徐京广高速联络线"
+      ]
+    },
+    {
+      "from": "徐水东",
+      "to": "保定东",
+      "index": 27,
+      "lineCandidates": [
+        "京广高速线"
+      ]
+    }
+  ],
+  "lineChanges": [
+    {
+      "from": "霸州西",
+      "to": "霸州西",
+      "fromLine": "津霸客运专线",
+      "toLine": "霸徐线",
+      "evidence": "route-node"
+    },
+    {
+      "from": "白洋淀",
+      "to": "徐水东",
+      "fromLine": "霸徐线",
+      "toLine": "京广高速线",
+      "connector": "霸徐京广高速联络线",
+      "evidence": "route-anchors"
+    }
+  ]
+}
