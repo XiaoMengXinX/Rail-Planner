@@ -299,8 +299,21 @@ function axis(option) {
   return `<ol class="axis">${items.join('')}</ol>`;
 }
 
-function tripRow(option, showStations) {
-  const stations = showStations ? `<small class="trip-stations">${escapeHtml(`${option.from} → ${option.to}`)}</small>` : '';
+// The boarding and alighting stations under a trip's times. With access or egress the times above are door to
+// door, so the stations carry the train's own times and a second line gives the minutes to and from them.
+function tripStations(option) {
+  const withAccess = option.accessMinutes || option.egressMinutes;
+  const station = (name, time) => `<span>${escapeHtml(name)}${withAccess ? ` ${clockHtml(time)}` : ''}</span>`;
+  const access = [
+    ...(option.accessMinutes ? [`去车站${duration(option.accessMinutes)}`] : []),
+    ...(option.egressMinutes ? [`出站后${duration(option.egressMinutes)}`] : []),
+  ];
+  return `<small class="trip-stations">${station(option.from, option.depart)} → ${station(option.to, option.arrive)}</small>`
+    + (access.length ? `<small class="trip-stations">${access.map(item => `<span>${escapeHtml(item)}</span>`).join('，')}</small>` : '');
+}
+
+function tripRow(option) {
+  const stations = tripStations(option);
   return `<details class="trip" name="rail-trip">
   <summary class="trip-grid">
     <span class="chevron" aria-hidden="true"></span>
@@ -314,12 +327,10 @@ function tripRow(option, showStations) {
 }
 
 function planHtml(plan) {
-  const showStations = plan.options.some(option =>
-    option.from !== plan.options[0].from || option.to !== plan.options[0].to);
   const within = [];
   const outside = [];
   for (const option of plan.options) {
-    (option.inScope === false ? outside : within).push(tripRow(option, showStations));
+    (option.inScope === false ? outside : within).push(tripRow(option));
   }
   const scope = plan.scope?.length ? `<span>${escapeHtml(plan.scope.join('、'))}</span>` : '';
   return `<div class="plan-results">

@@ -6,6 +6,8 @@ import {addDays, today} from '../web/dates.mjs';
 // 12306 publishes trains, calendars and tickets from today up to 14 days ahead (the 10th reaches the 24th).
 const QUERY_DAYS = 14;
 const TICKET_TTL = 5 * 60 * 1000;
+// 12306 answers calendar requests with an occasional 502; a failed request is tried again after these pauses.
+const CALENDAR_RETRIES = [500, 1500];
 const calendars = new Map();
 const tickets = new Map();
 
@@ -13,9 +15,16 @@ const tickets = new Map();
 export async function fetchCalendar(code, date) {
   const known = calendars.get(code);
   if (known && (known.unlisted || known.days[date] != null)) return known;
-  const calendar = await fetchServiceCalendar(code, date);
-  calendars.set(code, calendar);
-  return calendar;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const calendar = await fetchServiceCalendar(code, date);
+      calendars.set(code, calendar);
+      return calendar;
+    } catch (error) {
+      if (attempt === CALENDAR_RETRIES.length) throw error;
+      await new Promise(resolve => setTimeout(resolve, CALENDAR_RETRIES[attempt]));
+    }
+  }
 }
 
 // Also rejects dates that do not exist, such as 2026-11-31, which date arithmetic would roll into December.
