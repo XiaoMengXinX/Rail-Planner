@@ -74,7 +74,8 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('YYYY-MM-DD，�
 const clock = z.string().regex(/^\d{1,2}:\d{2}$/).describe('HH:MM');
 const trainCode = z.string().regex(/^[A-Za-z]?\d{1,5}$/).describe('车次，如 G12、G1262');
 const trainTypes = z.string().regex(new RegExp(`^[${TRAIN_TYPES}]+$`)).describe(
-  `允许的车次字头，多个字母直接相连，如 "GDCS"；O 为无字头及其他；省略表示全部。${RENUMBERING_RULES}`);
+  `允许的车次字头，多个字母直接相连，如 "GDCS"；O 为无字头及其他；省略表示全部。日常说的“高铁”“动车”泛指动车组，用 "GTKDCS"；`
+  + `用户明确说字头时才缩小范围。${RENUMBERING_RULES}`);
 
 function minuteOf(text) {
   const minute = parseTime(text);
@@ -135,7 +136,7 @@ tool('plan_trip',
     maxTransfers: z.number().int().min(0).max(8).default(2).describe('最多换乘次数，0 表示直达，8 是工具支持的最大值'),
     minTransferMinutes: z.number().int().min(0).max(720).default(15).describe('同站换乘最少分钟数'),
     lines: z.array(z.string().min(1)).optional().describe('优先乘坐的线路范围，每一程的每个区段都要落在其中一项内：'
-      + '“城际”指名为“…城际”的线路；“高铁”指高速铁路线；也可写具体线路名，如“珠机城际”“广深港高速”。'
+      + '“城际”指名为“…城际”的线路；“高铁”指高速铁路线（按线路类型，不是车型；用户只说坐高铁时用 trainTypes）；也可写具体线路名，如“珠机城际”“广深港高速”。'
       + '中国铁路地图未收录线路的区段，C、S 字头车次算城际，G、T 字头车次算高铁，只写线路名时视为在范围内，都会在结果中标为“未收录线路”。'
       + '写了具体线路名时，用到这些线路的方案排在前面。省略表示不限线路'),
     alternatives: z.number().int().min(0).max(5).default(2).describe('给出 lines 时，另附的范围外更优方案数量上限'),
