@@ -91,6 +91,28 @@ function nextDeparture(network, train, stop, ready, deadline, queryDay) {
 // `cityPairs` overrides the same-city transfer time per station pair; false removes that transfer.
 const moveCost = (cityTransfer, cityPairs, from, to) => cityPairs?.[`${from}-${to}`] ?? cityTransfer;
 
+function stepCost(mode, a, b) {
+  return Math.max(0, mode==='shortest'?b[3]-a[3]:b[1]-(a[2]>=0?a[2]:a[1]));
+}
+
+function extendBound(network, edges, bound, seeds, mode, types, cityTransfer, cityPairs) {
+  const queue = new Heap((a, b) => a[0]-b[0]);
+  for(const station of seeds)queue.push([bound[station],station]);
+  while (queue.length) {
+    const [cost, station] = queue.pop();
+    if (cost > bound[station]) continue;
+    const relax = (next, value) => { if (value < bound[next]) { bound[next] = value; queue.push([value, next]); } };
+    const list = edges[station];
+    for (let i = 0; i < list.length; i += 3) if (list[i+2] & types) relax(list[i], cost+list[i+1]);
+    if (cityTransfer === null) continue;
+    for (const other of network.sameCity[station]) {
+      const move = moveCost(cityTransfer, cityPairs, other, station);
+      if (move !== false) relax(other, cost+(mode === 'shortest' ? 0 : move));
+    }
+  }
+  return bound;
+}
+
 // Lower bound of the remaining minutes (fastest) or kilometres (shortest) from every station to `to`: a
 // backward Dijkstra over consecutive stops that ignores waiting, dwell and dates. Infinity means `to` cannot
 // be reached at all. Cached because verified searches repeat the same query; by the cityPairs object, which
@@ -109,56 +131,80 @@ export function remainingBound(network, to, mode, types, cityTransfer, cityPairs
       if (mode === 'shortest' && train.d === false) continue;
       for (let i = 1; i < train.s.length; i++) {
         const [a, b] = [train.s[i-1], train.s[i]];
-        const cost = mode === 'shortest' ? b[3]-a[3] : b[1]-(a[2] >= 0 ? a[2] : a[1]);
-        edges[b[0]].push(a[0], Math.max(0, cost), train.type);
+        edges[b[0]].push(a[0], stepCost(mode,a,b), train.type);
       }
     }
     return edges;
   })();
   const edges = network.reverse[mode];
   const bound = new Float64Array(network.stations.length).fill(Infinity);
-  const queue = new Heap((a, b) => a[0]-b[0]);
-  bound[to] = 0; queue.push([0, to]);
-  while (queue.length) {
-    const [cost, station] = queue.pop();
-    if (cost > bound[station]) continue;
-    const relax = (next, value) => { if (value < bound[next]) { bound[next] = value; queue.push([value, next]); } };
-    const list = edges[station];
-    for (let i = 0; i < list.length; i += 3) if (list[i+2] & types) relax(list[i], cost+list[i+1]);
-    if (cityTransfer === null) continue;
-    for (const other of network.sameCity[station]) {
-      const move = moveCost(cityTransfer, cityPairs, other, station);
-      if (move !== false) relax(other, cost+(mode === 'shortest' ? 0 : move));
-    }
-  }
-  bounds.set(key, bound);
+  bound[to] = 0;
+  bounds.set(key, extendBound(network, edges, bound, [to], mode, types, cityTransfer, cityPairs));
   return bound;
 }
 
-// Minimises journey time (or distance) over every first boarding on the departure date. A later first
-// departure is a separate resource: an earlier-arriving label must never erase it merely because it reaches
-// an intermediate station earlier. The query comes from the validated form and is not checked again here.
+const viaBoundCache=new WeakMap();
+// Lower bound to the destination through each line in isolation. The maximum of the uncovered lines' bounds
+// stays admissible even if several lines can be ridden by the same train.
+function viaBounds(network, via, bound, mode, types, cityTransfer, cityPairs) {
+  if(!viaBoundCache.has(via))viaBoundCache.set(via,new WeakMap());
+  const cache=viaBoundCache.get(via);
+  if(cache.has(bound))return cache.get(bound);
+  const result=[];
+  for(let bit=1n;bit<=via.all;bit<<=1n){
+    const distances=new Float64Array(network.stations.length).fill(Infinity),seeds=new Set();
+    for(const [index,sections] of via.byTrain){
+      const train=network.trains[index];
+      if(!(train.type&types)||(mode==='shortest'&&train.d===false))continue;
+      for(let i=0;i<sections.length;i++)if(sections[i]&bit){
+        const [from,to]=[train.s[i],train.s[i+1]],cost=stepCost(mode,from,to)+bound[to[0]];
+        if(cost<distances[from[0]]){distances[from[0]]=cost;seeds.add(from[0]);}
+      }
+    }
+    extendBound(network,network.reverse[mode],distances,seeds,mode,types,cityTransfer,cityPairs);
+    result.push({bit,distances});
+  }
+  cache.set(bound,result);
+  return result;
+}
+
+// Searches every first boarding on the departure date. A later first departure is a separate resource:
+// reaching a station earlier does not erase a later departure, which can improve duration or break an arrival tie.
 export function searchWindow(network, query, options={}) {
   const started=performance.now();
-  const {from,to,date,arrivalDate,maxTransfers,minTransfer,mode,startMinute=0,lastMinute=DAY-1,endMinute=DAY-1,cityTransfer=null,cityPairs}=query;
+  const {from,to,date,arrivalDate,maxTransfers,minTransfer,mode,startMinute=0,lastMinute=DAY-1,endMinute=DAY-1,cityPairs}=query;
+  const {via,rank}=options;
+  const cityTransfer=maxTransfers===0?null:query.cityTransfer??null;
   const queryDay=dateDay(date),deadline=(dateDay(arrivalDate)-queryDay)*DAY+endMinute+1,types=typeMask(query.types??TRAIN_TYPES);
-  const skip=train=>(mode==='shortest'&&train.d===false)||!(train.type&types);
-  // Changing station can only improve on staying put, so the cheaper search without it gives an upper bound.
-  if(cityTransfer!==null&&options.bound==null) {
+  const byDistance=mode==='shortest',maxLegs=maxTransfers+1;
+  const skip=train=>(byDistance&&train.d===false)||!(train.type&types);
+  // The unranked search uses a search without station changes to get an upper bound.
+  if(cityTransfer!==null&&!rank&&!via&&options.bound==null) {
     const base=searchWindow(network,{...query,cityTransfer:null},options);
     if(base.found)return searchWindow(network,query,{...options,bound:mode==='shortest'?base.km:base.journeyMinutes});
   }
   const frontiers=Array.from({length:network.stations.length},()=>[]);
+  const byArrival=!byDistance&&rank==='arrival';
+  const usesKm=byDistance||(!rank&&!via);
+  function covers(a,b) {
+    if(via&&(a.via&b.via)!==b.via)return false;
+    // For earliest arrival, departure and transfer count break a tie before mileage.
+    const compareKm=usesKm||(byArrival&&a.start===b.start&&a.legs===b.legs);
+    return !compareKm||a.km<=b.km;
+  }
   const elapsed=l=>l.time-l.start;
   // Labels are ordered by primary cost plus the remaining bound (A*). The bound is admissible and the
   // secondary costs only grow along a path, so the first label popped at `to` is still the exact optimum.
   const bound=remainingBound(network,to,mode,types,cityTransfer,cityPairs);
+  const requiredBounds=via?viaBounds(network,via,bound,mode,types,cityTransfer,cityPairs):[];
   const compare=mode==='shortest'
     ? (a,b)=>a.estimate-b.estimate||elapsed(a)-elapsed(b)||a.legs-b.legs||a.time-b.time
-    : (a,b)=>a.estimate-b.estimate||a.km-b.km||a.legs-b.legs||a.time-b.time;
+    : byArrival ? (a,b)=>a.estimate-b.estimate||b.start-a.start||a.legs-b.legs||a.km-b.km||0
+      : usesKm ? (a,b)=>a.estimate-b.estimate||a.km-b.km||a.legs-b.legs||a.time-b.time
+        : (a,b)=>a.estimate-b.estimate||a.time-b.time||a.legs-b.legs;
   const queue=new Heap(compare);
   let checks=0,bestPrimary=options.bound??Infinity;
-  const primary=l=>mode==='shortest'?l.km:elapsed(l);
+  const primary=l=>byDistance?l.km:byArrival?l.time:elapsed(l);
   function checkTime() {
     if(++checks%1000===0&&performance.now()-started>60000) {
       const error=new Error('搜索超时，请缩小日期范围或减少换乘次数');
@@ -167,8 +213,12 @@ export function searchWindow(network, query, options={}) {
   }
   function keep(c) {
     checkTime();
-    c.estimate=primary(c)+bound[c.station];
-    if(bound[c.station]===Infinity||c.estimate>bestPrimary)return;
+    if(c.station!==to&&c.legs===maxLegs)return;
+    if(via&&(c.station===from||(c.station===to&&c.via!==via.all)))return;
+    let remaining=bound[c.station];
+    for(const {bit,distances} of requiredBounds)if(!(c.via&bit))remaining=Math.max(remaining,distances[c.station]);
+    c.estimate=primary(c)+remaining;
+    if(remaining===Infinity||c.estimate>bestPrimary||(!byDistance&&c.time+remaining>=deadline))return;
     const frontier=frontiers[c.station];
     // A label reached by changing station can board at once but cannot change station again.
     c.ready=c.moved?c.time:c.time+minTransfer;
@@ -176,8 +226,8 @@ export function searchWindow(network, query, options={}) {
     let kept=0;
     for(let i=0;i<frontier.length;i++) {
       const l=frontier[i];
-      if(l.ready<=c.ready&&l.start>=c.start&&l.km<=c.km&&l.legs<=c.legs&&(!l.moved||c.moved))return;
-      if(c.ready<=l.ready&&c.start>=l.start&&c.km<=l.km&&c.legs<=l.legs&&(!c.moved||l.moved))l.dead=true;
+      if(l.ready<=c.ready&&l.start>=c.start&&l.legs<=c.legs&&(!l.moved||c.moved)&&covers(l,c))return;
+      if(c.ready<=l.ready&&c.start>=l.start&&c.legs<=l.legs&&(!c.moved||l.moved)&&covers(c,l))l.dead=true;
       else frontier[kept++]=l;
     }
     frontier.length=kept;
@@ -186,14 +236,19 @@ export function searchWindow(network, query, options={}) {
   }
   function ride(trainIndex,board,departure,originDay,parent) {
     const train=network.trains[trainIndex],start=parent?.start??departure;
+    const sections=via?.byTrain.get(trainIndex);
+    let covered=parent?.via??0n;
     for(let alight=board+1;alight<train.s.length;alight++) {
       const stop=train.s[alight],arrival=stop[1]+originDay*DAY;
       if(arrival>=deadline)break;
       const km=stop[3]-train.s[board][3];
-      if(arrival<departure||(train.d!==false&&km<0))continue;
-      keep({station:stop[0],time:arrival,start,km:train.d===false?Infinity:(parent?.km??0)+km,
-        legs:(parent?.legs??0)+1,parent,dead:false,
-        leg:{trainIndex,board,alight,originDay,departure,arrival,km:train.d===false?null:km}});
+      if(sections)covered|=sections[alight-1];
+      if(arrival>=departure&&(train.d===false||km>=0)) {
+        keep({station:stop[0],time:arrival,start,via:covered,km:train.d===false?Infinity:(parent?.km??0)+km,
+          legs:(parent?.legs??0)+1,parent,dead:false,
+          leg:{trainIndex,board,alight,originDay,departure,arrival,km:train.d===false?null:km}});
+      }
+      if(via&&(stop[0]===from||stop[0]===to))break;
     }
   }
   // Boarding minutes are relative to the train's origin day, which may precede the departure date.
@@ -213,13 +268,17 @@ export function searchWindow(network, query, options={}) {
       return {found:true,legs,departure:current.start,arrival:current.time,journeyMinutes:elapsed(current),
         km:Number.isFinite(current.km)?current.km:null,transfers:current.legs-1};
     }
-    if(current.legs>=maxTransfers+1)continue;
     checkTime();
-    for(const [trainIndex,board] of network.departures[current.station]) {
-      const train=network.trains[trainIndex];
-      if(skip(train))continue;
-      const next=nextDeparture(network,train,board,current.ready,deadline-1,queryDay);
-      if(next)ride(trainIndex,board,next[0],next[1],current);
+    // Waiting to board spends time without reducing the remaining travel bound.
+    const latest=byDistance?deadline-1
+      : Math.min(deadline-1,byArrival?bestPrimary:current.start+bestPrimary)-(current.estimate-primary(current));
+    if(current.ready<=latest) {
+      for(const [trainIndex,board] of network.departures[current.station]) {
+        const train=network.trains[trainIndex];
+        if(skip(train))continue;
+        const next=nextDeparture(network,train,board,current.ready,latest,queryDay);
+        if(next)ride(trainIndex,board,next[0],next[1],current);
+      }
     }
     if(cityTransfer===null||current.moved)continue;
     for(const station of network.sameCity[current.station]) {

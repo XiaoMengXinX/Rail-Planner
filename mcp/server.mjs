@@ -122,7 +122,8 @@ const endpoint = label => z.array(z.object({
 
 tool('plan_trip',
   '规划两地间的火车行程，可换乘。每个候选出发站、到达站可带市内交通时间，工具按门到门时间比较。'
-  + '在出发时间窗口内找出互不被支配的方案（不存在出发更晚且到达更早的方案），附 12306 余票和各席别票价，以及每程经过的线路。'
+  + '比较离开出发地的时间、抵达目的地的时间和换乘次数。若另一方案出发不早于它、到达不晚于它、换乘不多于它，且至少一项更好，则省去该方案。'
+  + '结果附 12306 余票和各席别票价，以及每程经过的线路。'
   + '给出 lines 时，先列线路范围内的方案，再附上范围外但出发更晚、到达更早或换乘更少的方案（inScope 为 false，outside 说明超出的区段）。'
   + '默认用 12306 余票和开行日历核验开行。方案时刻为出行当天的 HH:MM，(+1) 表示次日。结果中的 window 给出实际查询窗口。',
   {
@@ -134,15 +135,17 @@ tool('plan_trip',
     arriveBy: z.string().regex(/^(\d{4}-\d{2}-\d{2} )?\d{1,2}:\d{2}$/).optional()
       .describe(`最晚到达目的地，"HH:MM"（出发当天）或 "YYYY-MM-DD HH:MM"。默认是从出发当天算起第 ${DEFAULT_ARRIVAL_DAYS} 天的 23:59`),
     trainTypes: trainTypes.optional(),
-    maxTransfers: z.number().int().min(0).max(8).default(2).describe('最多换乘次数，0 表示直达，8 是工具支持的最大值'),
+    maxTransfers: z.number().int().min(0).max(8).nullable().default(2).describe('最多换乘次数，0 表示直达，null 表示不限换乘次数'),
     minTransferMinutes: z.number().int().min(0).max(720).default(15).describe('同站换乘最少分钟数'),
     lines: z.array(z.string().min(1)).optional().describe('优先乘坐的线路范围，每一程的每个区段都要落在其中一项内：'
       + '“城际”指名为“…城际”的线路；“高铁”指高速铁路线（按线路类型，不是车型；用户只说坐高铁时用 trainTypes）；也可写具体线路名，如“珠机城际”“广深港高速”。'
       + '联络线跟随两头连接的线路判断；“未收录线路”和中国铁路地图没有的其他线路，类型未知，C、S 字头车次算城际，G、T 字头车次算高铁，只写线路名时视为在范围内。'
       + '写了具体线路名时，用到这些线路的方案排在前面。省略表示不限线路'),
     alternatives: z.number().int().min(0).max(5).default(2).describe('给出 lines 时，另附的范围外更优方案数量上限'),
-    via: z.string().trim().min(1).optional().describe('途经线路，如“珠机城际”“京沪高速”：每个方案至少有一段乘坐这条线路，其余区段不限。'
-      + `先按离线时刻表在经过该线路的车次中拼出方案（最多比较 ${VIA_CANDIDATES} 个车次区段），再从最好的方案开始用 12306 核验，凑够 limit 个为止。不能和 lines 同时使用`),
+    via: z.union([z.string().trim().min(1), z.array(z.string().trim().min(1)).min(1)]).optional()
+      .describe('必经线路。单条用字符串，如“珠机城际”；多条用数组，如 ["武西高速", "郑渝高速"]。'
+        + '每个完整方案都要在实际乘坐的区段上确认经过所有指定线路，顺序不限。不能和 lines 同时使用。'
+        + `单线且限制换乘次数时最多比较 ${VIA_CANDIDATES} 个车次区段`),
     walkTransferMinutes: z.number().int().min(0).max(720).nullable().default(20)
       .describe('中国铁路地图标明可直接换乘的两站之间（如广州南与番禺）的换乘分钟数；null 表示不允许'),
     sameCityTransferMinutes: z.number().int().min(0).max(720).nullable().default(null)
@@ -240,7 +243,7 @@ tool('train_schedule', '车次时刻表：经停站、到开时刻、里程、�
 
 tool('show_results', '展示 plan_trip、query_tickets 的结果。支持 MCP Apps 的客户端在对话里显示一张结果卡片，'
   + '其他客户端得到 format 指定的排版文本。规划过程中的查询不用展示，回答前对最终要给用户看的结果调用一次；'
-  + '分段规划的结果（如漠河到哈尔滨、哈尔滨到海口）可以按行程顺序一起展示。',
+  + '每个 resultId 是一个独立区块。完整的换乘行程用一次 plan_trip 规划，再展示它的 resultId。',
   {
     results: z.array(z.string().min(1)).min(1).max(6).describe('要展示的 resultId，按展示顺序'),
     title: z.string().trim().min(1).optional().describe('展示两个及以上结果时的总标题，如“漠河 → 海口”；只展示一个结果时不用'),

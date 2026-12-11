@@ -133,3 +133,45 @@ test('planning with verification enabled and tickets disabled only requests the 
   assert.equal(options[0].legs[0].train,'G1');
   assert.equal(options[0].legs[0].seats,undefined);
 });
+
+test('a sold-out intermediate-transfer option is replaced on the next search',async t=>{
+  const date=today(), day=+date.replaceAll('-','');
+  const stations=['AAA','AAB','AAC','AAD','AAE','AAF'].map((code,i)=>[`站${i}`,'','',code,code]);
+  const rides=[
+    [0,1,480,500,['甲线']],[1,2,515,525,[]],[2,5,540,560,['乙线']],
+    [0,3,480,515,['甲线']],[3,5,530,580,['乙线']],
+    [0,4,480,520,['甲线']],[4,5,535,595,['乙线']],[0,5,480,615,['甲线','乙线']],
+  ];
+  const codes=rides.map((_,i)=>`G${101+i}`);
+  const inspected=new Set();
+  t.mock.method(console,'error',()=>{});
+  t.mock.method(globalThis,'fetch',async input=>{
+    const url=new URL(input);
+    if(url.pathname.endsWith('leftTicket/init'))return new Response('',{headers:{'Set-Cookie':'JSESSIONID=1; Path=/'}});
+    if(url.pathname.includes('leftTicket/query')){
+      const results=rides.flatMap(([a,b],i)=>{
+        const from=stations[a][3], to=stations[b][3];
+        if(url.searchParams.get('leftTicketDTO.from_station')!==from||url.searchParams.get('leftTicketDTO.to_station')!==to)return [];
+        inspected.add(codes[i]);
+        return [row(codes[i],'预订','Y',i===4?'O010800000':'O010800021',from,to)];
+      });
+      return Response.json({status:true,data:{result:results}});
+    }
+    return new Response('',{status:503});
+  });
+  const network=createNetwork({stations,rules:[[1,1]],trains:rides.map(([from,to,depart,arrive],i)=>({
+    id:i+1,n:codes[i],c:[codes[i]],f:day,t:day,r:0,s:[[from,depart,depart,0,'',0],[to,arrive,-1,100,'',0]],
+  }))});
+  const stopLines=i=>{
+    const [from,to,,,lines]=rides[i];
+    return [lines.map(line=>({from:stations[from][0],to:stations[to][0],lines:[line]}))];
+  };
+  const timetable={network,stopLines,sections:i=>stopLines(i).flat(),search:query=>searchWindow(network,query),exclusive:fn=>fn(),
+    name:id=>stations[id][0],telecode:id=>stations[id][3],city:id=>stations[id][4],rollingStock:()=>null};
+  const {options}=await planTrip(timetable,{date,origins:[{id:0,minutes:0}],destinations:[{id:5,minutes:0}],
+    leaveAfter:0,leaveBefore:1439,arriveBefore:1440,rank:'arrival',limit:3,maxTransfers:null,minTransfer:15,
+    verify:false,tickets:true,requireTickets:true,types:'G',via:['甲线','乙线']});
+  assert.ok(inspected.has('G105'));
+  assert.deepEqual(options.map(option=>option.legs.map(leg=>leg.train)),
+    [['G101','G102','G103'],['G106','G107'],['G108']]);
+});

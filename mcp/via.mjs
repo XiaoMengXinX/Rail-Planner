@@ -1,12 +1,7 @@
-// Journeys that ride a named line somewhere on the way (`via`), the rest of the way unrestricted. The router only
-// weighs departure and arrival, so a journey through a line it would not choose otherwise never surfaces from
-// plain searches. Instead every train that runs on the line is a candidate, ridden over part of the line: from an
-// origin it calls at, or else from the stop the origins reach it best at, to a destination it calls at, or else
-// the stop it reaches the destinations best from. Router searches fill in the way to the boarding stop and on from
-// the alighting one. All of this runs on the offline timetable, with what planTrip's checks learnt from 12306.
+// Confirmed timetable stretches for required lines, and the bounded single-line search built around those stretches.
 import {addDays} from '../web/dates.mjs';
 import {dateDay, operates, remainingBound, typeMask} from '../web/router.mjs';
-import {nameHolds, onNamedLine} from './geogv.mjs';
+import {lineKey} from './geogv.mjs';
 import {ORDER, dominates, journeyKey} from './options.mjs';
 
 const DAY = 1440;
@@ -17,27 +12,29 @@ const STOP_CHOICES = 3;
 // The searches composing via options count as one search for what checks leaves out.
 export const VIA_PAIR = 'via';
 
-// The first and last stop index of every stretch a train runs on `via`.
-function stretches(timetable, index, via) {
-  const result = [];
-  timetable.stopLines(index).forEach((parts, stop) => {
-    if (!parts.some(part => onNamedLine(part, [via]))) return;
-    const last = result.at(-1);
-    if (last && last[1] === stop) last[1] = stop + 1;
-    else result.push([stop, stop + 1]);
-  });
-  return result;
-}
-
 const stretchCache = new WeakMap();
-function stretchesOf(timetable, via) {
-  if (!stretchCache.has(timetable)) stretchCache.set(timetable, new Map());
-  const cache = stretchCache.get(timetable);
-  if (!cache.has(via)) {
-    cache.set(via, timetable.network.trains.map((train, index) => ({index, ranges: stretches(timetable, index, via)}))
-      .filter(({ranges}) => ranges.length));
+// Adjacent stops can span several parts. Coverage requires a ridden section on a confirmed line.
+function lineStretches(timetable) {
+  if (stretchCache.has(timetable)) return stretchCache.get(timetable);
+  const byLine = new Map(), keys = new Map();
+  for (const index of timetable.network.trains.keys()) {
+    timetable.stopLines(index).forEach((parts, stop) => {
+      for (const {from, to, lines} of parts) {
+        if (from === to || lines.length !== 1) continue;
+        const [name] = lines;
+        if (!keys.has(name)) keys.set(name, lineKey(name));
+        const key = keys.get(name);
+        if (!byLine.has(key)) byLine.set(key, {name, trains: new Map()});
+        const {trains} = byLine.get(key);
+        if (!trains.has(index)) trains.set(index, []);
+        const ranges = trains.get(index), last = ranges.at(-1);
+        if (last?.[1] === stop) last[1] = stop + 1;
+        else if (last?.[1] !== stop + 1) ranges.push([stop, stop + 1]);
+      }
+    });
   }
-  return cache.get(via);
+  stretchCache.set(timetable, byLine);
+  return byLine;
 }
 
 // A router result moved by `days` relative to the query date.
@@ -78,16 +75,42 @@ function searches(timetable, base) {
   };
 }
 
-// The trains of the allowed types that run on `request.via`, with the stretches they run on it, for viaOptions.
-// Throws, suggesting line names like it, when there are none.
-export function viaTrains(timetable, request) {
-  const {network} = timetable, types = typeMask(request.types);
-  const trains = stretchesOf(timetable, request.via).filter(({index}) => network.trains[index].type & types);
+export function viaTrains(timetable, via, types) {
+  const lines = lineStretches(timetable), key = lineKey(via);
+  const allowed = typeMask(types);
+  const trains = [...lines.get(key)?.trains ?? []].filter(([index]) => timetable.network.trains[index].type & allowed);
   if (trains.length) return trains;
-  const similar = new Set(network.trains.flatMap((train, index) => timetable.sections(index).flatMap(section => section.lines))
-    .filter(line => nameHolds(line, request.via)));
-  throw new Error(`时刻表中没有所选类型的车次经过“${request.via}”${similar.size
-    ? `，列车经过的线路中相近的有：${[...similar].slice(0, 8).join('、')}` : '，请检查线路名'}`);
+  const similar = [...lines].filter(([other]) => other !== key && other.includes(key))
+    .slice(0, 8).map(([, {name}]) => name);
+  throw new Error(`时刻表中无法确认有所选类型的车次经过“${via}”${similar.length
+    ? `，相近线路：${similar.join('、')}` : '，请检查线路名和车型'}`);
+}
+
+// Line membership for each adjacent pair of stops, before any departure dates are considered.
+export function viaCoverage(timetable, lines, types) {
+  const byTrain = new Map();
+  lines.forEach((line, i) => {
+    const bit = 1n << BigInt(i);
+    for (const [index, ranges] of viaTrains(timetable, line, types)) {
+      if (!byTrain.has(index)) byTrain.set(index, Array(timetable.network.trains[index].s.length - 1).fill(0n));
+      const sections = byTrain.get(index);
+      for (const [first, last] of ranges) {
+        for (let stop = first; stop < last; stop++) sections[stop] |= bit;
+      }
+    }
+  });
+  return {all: (1n << BigInt(lines.length)) - 1n, byTrain};
+}
+
+function betweenEndpoints(network, legs, from, to) {
+  return legs.every(({trainIndex, board, alight}, i) => {
+    const stops = network.trains[trainIndex].s;
+    const first = board + (i === 0 ? 1 : 0), end = alight + (i === legs.length - 1 ? 0 : 1);
+    for (let stop = first; stop < end; stop++) {
+      if (stops[stop][0] === from || stops[stop][0] === to) return false;
+    }
+    return true;
+  });
 }
 
 // Options {origin, destination, result, leave, reach} riding `request.via` on one of `trains` (viaTrains), each with
@@ -133,7 +156,7 @@ export function* viaOptions(timetable, request, trains, checks, notes, seeds) {
   // Each run keeps a few boarding and alighting stops, best by the bounds first: bounds leave out waiting, so the
   // stop they favour may have no way there in time where the next one has.
   const runs = [];
-  for (const {index, ranges} of trains) {
+  for (const [index, ranges] of trains) {
     const stops = network.trains[index].s;
     for (const [first, last] of ranges) {
       // Any boarding stop up to the line's last stop and alighting stop after its first still rides part of it. A
@@ -184,7 +207,6 @@ export function* viaOptions(timetable, request, trains, checks, notes, seeds) {
   }
   runs.sort((a, b) => a.best - b.best);
 
-  const station = (leg, stop) => network.trains[leg.trainIndex].s[stop][0];
   // The way to the boarding stop that leaves latest, possibly ending with a walk to it, for a ride boarding at
   // `departure`; null when no origin has one. `transfers` are left for the way on.
   const startTo = (boardStation, departure, transfers) => {
@@ -227,18 +249,19 @@ export function* viaOptions(timetable, request, trains, checks, notes, seeds) {
         const legs = [...start.before?.legs ?? [], ride, ...finish.after?.legs ?? []];
         // Riding the train itself to or from the line in a separate leg would count it twice; another run covers it.
         if (legs.some((leg, i) => i && leg.trainIndex === legs[i - 1].trainIndex && leg.originDay === legs[i - 1].originDay)) continue;
-        // Changing trains where the journey starts or ends means coming back to its start or going past its end just
-        // to ride the line (苏州 to 上海 riding on to 太仓 and back for 京沪线).
-        const ends = [start.origin.id, finish.destination.id];
-        if (legs.slice(0, -1).some(leg => ends.includes(station(leg, leg.alight)))
-          || legs.slice(1).some(leg => ends.includes(station(leg, leg.board)))) continue;
+        if (!betweenEndpoints(network, legs, start.origin.id, finish.destination.id)) continue;
         return {legs, start, finish};
       }
     }
     return null;
   };
 
-  const pool = seeds.map(option => ({...option, runs: []})), accepted = [];
+  const rangesByTrain = new Map(trains);
+  const pool = seeds.filter(({origin, destination, result: {legs}}) =>
+    betweenEndpoints(network, legs, origin.id, destination.id) &&
+    legs.some(({trainIndex, board, alight}) => rangesByTrain.get(trainIndex)?.some(([first, last]) => board < last && alight > first)))
+    .map(option => ({...option, runs: []}));
+  const accepted = [];
   const seen = new Map(pool.map(option => [journeyKey(option), option]));
   const queue = [...runs];
   const measure = option => rank === 'duration' ? option.reach - option.leave : option.reach;

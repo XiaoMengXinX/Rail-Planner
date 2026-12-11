@@ -57,7 +57,7 @@ function addTileLines(target, {source, zoom, lines, links}) {
 const bare = name => String(name).trim().replace(/线$/, '');
 // Scope entries name whole lines, a catalog section in the scope standing for its line, and ways of writing one line
 // come to one key: 京沪高铁, 京沪高速 and 京沪高速线; 贵广客专 and 贵广客运专线.
-const scopeKey = name => lineFamily(String(name).trim()).replace(/(客运专线|客专线?)$/, '客专').replace(/线$/, '')
+export const lineKey = name => lineFamily(String(name).trim()).replace(/(客运专线|客专线?)$/, '客专').replace(/线$/, '')
   .replace(/(高速铁路|高铁|高速)$/, '高速').replace(/城际铁路$/, '城际').replace(/铁路$/, '');
 
 export function stationSummary(name) {
@@ -117,12 +117,12 @@ export function linesByStop(names, mileage, code, route) {
   return pairs;
 }
 
-// Consecutive sections on one line, as linesByStop gives them, joined into one.
+// Join consecutive sections on one line while keeping both sides of a return to the same station.
 export function mergeSections(parts) {
   const sections = [];
   for (const part of parts) {
     const last = sections.at(-1);
-    if (last && last.inferred === part.inferred && last.lines.join() === part.lines.join()) last.to = part.to;
+    if (last && last.from !== part.to && last.inferred === part.inferred && last.lines.join() === part.lines.join()) last.to = part.to;
     else sections.push({...part});
   }
   return sections;
@@ -132,8 +132,9 @@ function routeParts(nodes) {
   const parts = [];
   for (let index = 1; index < nodes.length; index++) {
     const line = routeLineName(nodes[index].line), last = parts.at(-1);
-    if (last?.lines[0] === line) last.to = nodes[index].station;
-    else parts.push({from: nodes[index - 1].station, to: nodes[index].station, lines: [line]});
+    const from = nodes[index - 1].station, to = nodes[index].station;
+    if (last?.lines[0] === line && last.from !== to) last.to = to;
+    else parts.push({from, to, lines: [line]});
   }
   return parts;
 }
@@ -236,11 +237,11 @@ const FASTER = new Set(['快速铁路', '高速/普速铁路']);
 // EMUs from 2026-12-28); with only line names they pass, as they cannot be checked. Returns the sections no entry
 // covers.
 export function outsideSections(code, sections, scope) {
-  const names = scope.filter(item => item !== '城际' && item !== '高铁').map(scopeKey);
+  const names = scope.filter(item => item !== '城际' && item !== '高铁').map(lineKey);
   const intercity = scope.includes('城际'), highSpeed = scope.includes('高铁');
   const coversUnknown = (intercity && 'CS'.includes(code[0])) || (highSpeed && 'GT'.includes(code[0])) || (!intercity && !highSpeed);
   const {lineTypes} = load();
-  const named = line => names.includes(scopeKey(line)) || (intercity && line.includes('城际'));
+  const named = line => names.includes(lineKey(line)) || (intercity && line.includes('城际'));
   const covered = line => named(line) || (lineTypes.has(line) ? highSpeed && lineTypes.get(line) === '高速铁路' : coversUnknown);
   const connectingLine = line => !named(line) && isConnecting(line, lineTypes.get(line));
   const own = sections.map(section => section.lines.some(covered));
@@ -257,7 +258,7 @@ export function outsideSections(code, sections, scope) {
 }
 
 // Whether a section runs on one of the lines named in `scope`.
-export const onNamedLine = (section, scope) => section.lines.some(line => scope.map(scopeKey).includes(scopeKey(line)));
-
-// Whether a line's name holds `text` as written in a scope (沪渝蓉 in 沪渝蓉武宜), for suggesting names.
-export const nameHolds = (line, text) => scopeKey(line).includes(scopeKey(text));
+export function onNamedLine(section, scope) {
+  const names = scope.map(lineKey);
+  return section.lines.some(line => names.includes(lineKey(line)));
+}

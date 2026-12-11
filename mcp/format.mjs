@@ -154,10 +154,12 @@ function planSummary(plan) {
   return {listed: within, outside};
 }
 
+const viaText = plan => [].concat(plan.via).join('、');
+
 function planMarkdown(plan) {
   const parts = [`## ${planTitle(plan)}`];
   if (plan.scope) parts.push(`线路范围：${plan.scope.join('、')}`);
-  if (plan.via) parts.push(`途经线路：${plan.via}`);
+  if (plan.via?.length) parts.push(`途经线路：${viaText(plan)}`);
   const {listed, outside} = planSummary(plan);
   if (listed.length) parts.push(table(...comparison(plan, listed)), ...outside);
   for (const [option, index] of listed) {
@@ -170,7 +172,7 @@ function planMarkdown(plan) {
 function planText(plan) {
   const lines = [planTitle(plan)];
   if (plan.scope) lines.push(`线路范围：${plan.scope.join('、')}`);
-  if (plan.via) lines.push(`途经线路：${plan.via}`);
+  if (plan.via?.length) lines.push(`途经线路：${viaText(plan)}`);
   const {listed, outside} = planSummary(plan);
   for (const [option, index] of listed) {
     lines.push('', optionTitle(option, index), ...optionFacts(option));
@@ -320,7 +322,7 @@ function planHtml(plan) {
     (option.inScope === false ? outside : within).push(tripRow(option));
   }
   const scope = plan.scope?.length ? `<span>${escapeHtml(plan.scope.join('、'))}</span>`
-    : plan.via ? `<span>途经${escapeHtml(plan.via)}</span>` : '';
+    : plan.via?.length ? `<span>途经${escapeHtml(viaText(plan))}</span>` : '';
   return `<div class="plan-results">
   <p class="plan-meta"><time datetime="${escapeHtml(plan.date)}">${escapeHtml(plan.date)}</time>${scope}</p>
   ${within.length ? `<div class="trip-list">

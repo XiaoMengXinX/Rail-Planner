@@ -59,7 +59,7 @@ rail-planner MCP 提供以下工具。参数名要和下表完全一致；客户
 
   给出 `lines` 后，结果先列范围内的方案，再附上最多 `alternatives` 个（默认 2）范围外的更优方案，即出发更晚、到达更早或换乘更少的方案。这些方案的 `inScope` 为 `false`，`outside` 列出超出范围的区段，`gains` 说明它好在哪里：`arrivesEarlierMinutes` 是比同时或更晚出发的范围内方案早到的分钟数，`leavesLaterMinutes` 是比同时或更早到达的范围内方案晚出发的分钟数，`lastDeparture`、`firstArrival` 表示范围内没有这么晚出发或这么早到达的方案，`fewerTransfers` 表示比同等时间的范围内方案换乘少。范围外方案更好时，要主动告诉用户好在哪里，并说明它走了哪条线。
 
-- `via` 是途经线路，适合“中途要坐一段珠机城际”“想走沪宁城际过去”这类要求：每个方案至少有一段乘坐这条线路，其余区段不限。和 `lines` 不能同时使用；用户既要途经某线、又限定全程线路时，用 `via`，再在回答里说明各方案走的线路。
+- `via` 是必经线路。单条可用字符串 `"珠机城际"`，多条用数组，例如 `["武西高速", "郑渝高速"]`。每个完整方案都要在实际乘坐的区段上经过所有指定线路，顺序不限。把用户的起终点和所有必经线路放进同一次 `plan_trip`，然后用该 `resultId` 调用 `show_results` 展示整段换乘行程。`via` 和 `lines` 不能同时使用。
 
 “广东城际”这类按地区的说法，用 `"城际"` 加上广东省内的起讫站即可。拿不准一条线叫什么时，用 `line_info` 或 `station_info` 查。
 
@@ -98,7 +98,7 @@ rail-planner MCP 提供以下工具。参数名要和下表完全一致；客户
 
 ## 4. 规划
 
-把完整的起点和终点交给 `plan_trip`，它会搜索跨天行程和中间换乘。`leaveBefore` 默认是出发当天23:59，`arriveBy` 默认是从出发当天算起第5天的23:59。用户给了跨天的到达截止时间时，用 `YYYY-MM-DD HH:MM` 传入 `arriveBy`。默认最多换乘2次，同站换乘留15分钟。用户说不限换乘次数时，设 `maxTransfers: 8`，这是工具支持的最大值。
+把完整的起点和终点交给 `plan_trip`，它会搜索跨天行程和中间换乘。`leaveBefore` 默认是出发当天23:59，`arriveBy` 默认是从出发当天算起第5天的23:59。用户给了跨天的到达截止时间时，用 `YYYY-MM-DD HH:MM` 传入 `arriveBy`。默认最多换乘2次，同站换乘留15分钟。用户说不限换乘次数时，设 `maxTransfers: null`。
 
 `limit` 是范围内方案的数量，默认 5 个。用户只要“最快一班”“最早到的那趟”时，设成 1～3；想多比较几个时可设到 10。
 
@@ -127,7 +127,11 @@ rail-planner MCP 提供以下工具。参数名要和下表完全一致；客户
 
 ## 5. 回答
 
-行程规划和线路分析使用[展示模板](references/presentation.md)。`plan_trip`、`query_tickets` 的结果带 `resultId`，规划过程中的查询只用来比较和取舍，不直接展示。每次回答，包括追问、换条件重新规划和对比几种走法，只要用到这些结果，都在查询完成后调用一次 `show_results` 展示，不要自己手写行程表或车次表。用户要看两站间的车次清单时，用 `query_tickets` 的 `departAfter`、`departBefore` 圈定时段，再展示它的结果。之前查过的 `resultId` 仍可使用，对比新旧方案时一起传入。`show_results` 的用法：`results` 按展示顺序列出 `resultId`，分段规划的结果（如漠河到哈尔滨、哈尔滨到海口）一起传入，并用 `title` 写总行程，例如“漠河 → 海口”；只展示一个结果时不传 `title`。对比同一段行程的几种走法时，用 `labels` 给每个结果写小标题，例如“原方案”“少换乘”“最省钱”。支持 MCP Apps 的客户端会显示一张结果卡片，其他客户端从 `show_results` 默认返回的 Markdown 拿到排好版的表格。Pi等TUI、聊天和支持Markdown的Bot直接呈现MCP生成的Markdown表格，格式见[TUI表格范例](references/tui-examples.md)。不支持 MCP Apps、只能预览HTML文件的Desktop UI使用固定HTML模板，通过本地渲染命令生成文件。
+行程规划和线路分析使用[展示模板](references/presentation.md)。`plan_trip`、`query_tickets` 的结果带 `resultId`，规划过程中的查询只用来比较和取舍，不直接展示。每次回答，包括追问、换条件重新规划和对比几种走法，只要用到这些结果，都在查询完成后调用一次 `show_results` 展示，不要自己手写行程表或车次表。用户要看两站间的车次清单时，用 `query_tickets` 的 `departAfter`、`departBefore` 圈定时段，再展示它的结果。
+
+展示一段完整换乘行程时，把该次 `plan_trip` 的 `resultId` 放入 `results`，卡片会显示总耗时、换乘次数和各程。对比独立的查询结果时，可以按顺序传入多个 `resultId`，包括之前查过的结果，并用 `title` 写总标题、用 `labels` 写各结果的小标题，例如“原方案”“少换乘”。每个 `resultId` 会显示为一个区块。
+
+支持 MCP Apps 的客户端会显示一张结果卡片，其他客户端从 `show_results` 默认返回的 Markdown 拿到排好版的表格。Pi等TUI、聊天和支持Markdown的Bot直接呈现MCP生成的Markdown表格，格式见[TUI表格范例](references/tui-examples.md)。不支持 MCP Apps、只能预览HTML文件的Desktop UI使用固定HTML模板，通过本地渲染命令生成文件。
 
 回答里的时刻、时长、距离、票价和余票都只能来自工具返回的结果。工具没给的数字不要估算或补充，写“未查到”；也不要按自己的经验修改工具给的数字。
 

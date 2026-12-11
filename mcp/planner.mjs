@@ -1,13 +1,13 @@
 // Door-to-door trip planning over the rail-planner router: several candidate stations at each end, a set of
 // non-dominated options in a departure window, then fares, left tickets and line names for the best ones.
-import {expandResult} from '../web/router.mjs';
+import {expandResult, searchWindow} from '../web/router.mjs';
 import {installCalendar, runsByTickets} from '../web/verified-search.mjs';
 import {addDays, formatTime} from '../web/dates.mjs';
 import {mapLimited} from './cache.mjs';
-import {onNamedLine, outsideSections} from './geogv.mjs';
+import {lineKey, onNamedLine, outsideSections} from './geogv.mjs';
 import {fetchCalendar, leftTickets, mergeCalendars} from './rail12306.mjs';
 import {ORDER, dominates, journeyKey, nonDominated} from './options.mjs';
-import {VIA_PAIR, viaOptions, viaTrains} from './via.mjs';
+import {VIA_PAIR, viaCoverage, viaOptions, viaTrains} from './via.mjs';
 
 const DAY = 1440;
 // Searches per requested option (at least three options' worth), shared by all station pairs. The earliest
@@ -21,35 +21,56 @@ export const SEAT_CHANGE_STOPS = 6;
 // Minutes relative to midnight of the travel date as "HH:MM", with "(+1)" for the following days.
 export const clock = minute => `${formatTime(((minute % DAY) + DAY) % DAY)}${minute >= DAY ? `(+${Math.floor(minute / DAY)})` : ''}`;
 
-// The frontier of journeys between two stations: boarding in [start, last] and arriving before `deadline`,
-// none leaving earlier and arriving later than another. The router returns the shortest journey in a window;
-// every other frontier journey either arrives before it (so departs before it too) or departs after it (so
-// arrives after it too), so the two sides are searched as separate windows. Earlier arrivals go first.
-async function frontier(query, {start, last, deadline}, budget, search, notes) {
+const hasTime = ({start, last, deadline}) => start <= last && start < deadline;
+
+// A shortest-duration result splits the window into earlier arrivals and later departures. After an
+// earliest-arrival result, only later departures can still improve on either of its two times.
+function remainingWindows(window, result, rank) {
+  const windows = [{...window, start: result.departure + 1}];
+  if (rank !== 'arrival') windows.push({...window, deadline: result.arrival});
+  return windows.filter(hasTime);
+}
+
+async function searchInWindow(query, {start, last, deadline}, search, notes, bound) {
+  try {
+    return await search({
+      ...query, bound, startMinute: start, lastMinute: last,
+      arrivalDate: addDays(query.date, Math.floor((deadline - 1) / DAY)), endMinute: (deadline - 1) % DAY,
+    });
+  } catch (error) {
+    notes.add(`${error.message}，这一时段的方案未能列出，结果可能不全，可稍后重试`);
+  }
+}
+
+async function frontier(query, window, budget, search, notes, emptyWindows = []) {
+  if (!hasTime(window)) return [];
   const found = [];
-  const windows = [[start, deadline]];
+  const windows = [window];
   while (windows.length && budget > 0) {
-    const [from, until] = windows.pop();
-    if (from > last || until <= from) continue;
+    const current = windows.pop();
     budget--;
-    let result;
-    try {
-      result = await search({
-        ...query, startMinute: from, lastMinute: last, arrivalDate: addDays(query.date, Math.floor((until - 1) / DAY)), endMinute: (until - 1) % DAY,
-      });
-    } catch (error) {
-      notes.add(`${error.message}，这一时段的方案未能列出，结果可能不全，可稍后重试`);
+    // A smaller window or lower transfer limit cannot restore a route. Count the skipped search
+    // against the budget so later windows still get the same share.
+    if (emptyWindows.some(empty => empty.maxTransfers >= query.maxTransfers
+      && empty.start <= current.start && empty.last >= current.last && empty.deadline >= current.deadline)) continue;
+    const result = await searchInWindow(query, current, search, notes);
+    if (!result) continue;
+    if (!result.found) {
+      emptyWindows.push({...current, maxTransfers: query.maxTransfers});
       continue;
     }
-    if (!result.found) continue;
     found.push(result);
-    windows.push([result.departure + 1, until], [from, result.arrival]);
+    windows.push(...remainingWindows(current, result, query.rank));
   }
   return found;
 }
 
 const sectionsOf = (timetable, leg) => timetable.sections(leg.trainIndex, leg.board, leg.alight);
-const outsideOf = (timetable, leg, scope) => outsideSections(leg.stops[0].code, sectionsOf(timetable, leg), scope);
+const outsideOf = (timetable, leg, scope) => {
+  const train = timetable.network.trains[leg.trainIndex];
+  return outsideSections(train.c[train.s[leg.board][5]], sectionsOf(timetable, leg), scope);
+};
+const pairKey = ({from, to, maxTransfers, transferLimit}) => `${from}-${to}-${maxTransfers === 0 ? 0 : transferLimit}`;
 
 // What the tickets of a leg allow: 'presale' when the train is not on sale yet, 'seats' when a class has seats
 // left, 'waitlist' when none has but one takes the waitlist (候补), 'none' otherwise; null when 12306 gives no
@@ -83,7 +104,7 @@ async function seatChange(timetable, request, leg) {
 // when none of them has. A train found with a leg leaving the scope is left out the same way and the search runs
 // again. That exclusion holds only between the same two stations with the same transfer limit: from another
 // candidate station, or ridden through without a change, the train may stay in scope.
-function planSearch(timetable, scope, outsideByPair, checks) {
+function planSearch(timetable, scope, outsideByPair, checks, via) {
   const {network} = timetable;
   const inScope = new Set(), outsideAll = new Set();
   if (scope) {
@@ -94,16 +115,15 @@ function planSearch(timetable, scope, outsideByPair, checks) {
     for (const code of inScope) outsideAll.delete(code);
   }
   return async query => {
-    const pair = `${query.from}-${query.to}-${query.maxTransfers}`;
-    const outside = setOf(outsideByPair, pair);
-    while (outside.size <= MAX_EXCLUDED) {
-      checks.install(network, pair, [...outsideAll, ...outside]);
-      const found = timetable.search(query);
-      if (!found.found) return found;
-      const result = expandResult(network, found);
-      const leaving = scope ? result.legs.filter(leg => outsideOf(timetable, leg, scope).length) : [];
-      for (const leg of leaving) outside.add(leg.codes[0]);
-      if (!leaving.length) return result;
+    const pair = pairKey(query);
+    const outside = scope ? setOf(outsideByPair, pair) : null;
+    while (!outside || outside.size <= MAX_EXCLUDED) {
+      checks.install(network, pair, outside ? [...outsideAll, ...outside] : []);
+      const found = query.rank ? searchWindow(network, query, {via, rank: query.rank, bound: query.bound}) : timetable.search(query);
+      if (!found.found || !outside) return found;
+      const leaving = found.legs.filter(leg => outsideOf(timetable, leg, scope).length);
+      if (!leaving.length) return found;
+      for (const leg of leaving) outside.add(network.trains[leg.trainIndex].c[0]);
     }
     throw new Error('线路范围外的车次过多，请放宽条件后重试');
   };
@@ -241,48 +261,142 @@ function gainsOver(within, option) {
   };
 }
 
-// The frontier over every pair of candidate stations, with access and egress minutes added. The router weighs only
-// departure and arrival, so a direct train that a faster change leaving no earlier beats would never surface; with
-// transfers allowed and changes among the results, a second frontier of direct trains alone brings them in, and the
-// dominance check keeps them unless another option leaves no earlier, arrives no later and changes no more.
-async function collect(timetable, request, search, notes) {
+function tripOption({origin, destination, query}, result) {
+  const pairs = new Set([pairKey(query)]);
+  if (!result.transfers) pairs.add(pairKey({...query, maxTransfers: 0}));
+  return {origin, destination, result, pairs, leave: result.departure - origin.minutes, reach: result.arrival + destination.minutes};
+}
+
+// A settled direct trip can dominate an interval of departure times. In a duration search the
+// parent's minimum duration bounds how early each departure in that interval could arrive.
+function skipDominatedDepartures(window, source, option, direct, rank) {
+  if (!direct) return [window];
+  const {origin, destination} = source;
+  let first = window.start, last = direct.leave + origin.minutes;
+  if (rank === 'arrival') {
+    if (direct.reach === option.reach) last--;
+  } else {
+    first = Math.max(first, direct.reach - destination.minutes - option.result.journeyMinutes + 1);
+  }
+  last = Math.min(last, window.last);
+  if (last < first) return [window];
+  return [{...window, last: first - 1}, {...window, start: last + 1}].filter(hasTime);
+}
+
+// Each open window offers its best result. A dominating option always ranks ahead of the option it
+// dominates, so we can stop once enough distinct, non-dominated options have been taken in rank order.
+async function rankedFrontier(sources, rank, limit, search, notes) {
+  const order = ORDER[rank], pending = [];
+  async function enqueue(source, window) {
+    if (!hasTime(window)) return;
+    const {origin, destination, query} = source;
+    const best = limit === 1 ? pending[0]?.option : undefined;
+    let bound;
+    if (best) bound = rank === 'arrival' ? best.reach - destination.minutes
+      : best.reach - best.leave - origin.minutes - destination.minutes;
+    const result = await searchInWindow(query, window, search, notes, bound);
+    if (!result?.found) return;
+    const option = tripOption(source, result);
+    if (!best) pending.push({source, window, option});
+    else if (order(option, best) < 0) pending[0] = {source, window, option};
+  }
+  for (const source of sources) {
+    await enqueue(source, source.window);
+    // A direct train can be useful for its lower transfer count even if another option beats both times.
+    if (limit > 1 && source.query.maxTransfers !== 0) {
+      await enqueue({...source, query: {...source.query, maxTransfers: 0}}, source.window);
+    }
+  }
+  const chosen = new Map();
+  while (pending.length) {
+    pending.sort((a, b) => order(a.option, b.option) || a.source.index - b.source.index);
+    const {source, window, option} = pending.shift(), key = journeyKey(option);
+    const prior = [...chosen.values()];
+    const direct = prior.find(other => !other.result.transfers && dominates(other, option));
+    if (!chosen.has(key) && !direct && !prior.some(other => dominates(other, option))) {
+      chosen.set(key, option);
+      if (chosen.size === limit) break;
+    }
+    const narrower = remainingWindows(window, option.result, rank);
+    for (const next of narrower) {
+      for (const remaining of skipDominatedDepartures(next, source, option, direct, rank)) await enqueue(source, remaining);
+    }
+    // Another trip with no better times can still matter if it changes fewer times. Direct trains
+    // have their own stream, so this branch only needs to look for intermediate transfer counts.
+    if (!direct && option.result.transfers > 1) {
+      const fewer = {...source, query: {...source.query, maxTransfers: option.result.transfers - 1}};
+      await enqueue(fewer, {...window, last: option.result.departure});
+    }
+  }
+  return [...chosen.values()];
+}
+
+// Collect alternatives across station pairs with access and egress minutes added. A scoped search keeps
+// its per-pair budget because the final ranking can prefer a named line ahead of a better time.
+async function collect(request, search, notes, ranked = false) {
   const {leaveAfter, leaveBefore, arriveBefore, origins, destinations, limit} = request;
   const query = {date: request.date, minTransfer: request.minTransfer, mode: 'fastest',
-    types: request.types, cityTransfer: request.cityTransfer, cityPairs: request.cityPairs};
-  const pairs = origins.flatMap(origin => destinations.filter(destination => destination.id !== origin.id)
-    .map(destination => [origin, destination]));
-  const budget = Math.max(MIN_PAIR_SEARCHES, Math.ceil(Math.max(limit, 3) * SEARCHES_PER_OPTION / pairs.length));
+    types: request.types, cityTransfer: request.cityTransfer, cityPairs: request.cityPairs,
+    rank: ranked ? request.rank : undefined, transferLimit: request.maxTransfers};
+  const sources = origins.flatMap(origin => destinations.filter(destination => destination.id !== origin.id).map(destination => ({
+    origin, destination, query: {...query, from: origin.id, to: destination.id, maxTransfers: request.maxTransfers},
+    window: {start: leaveAfter + origin.minutes, last: Math.min(leaveBefore + origin.minutes, DAY - 1),
+      deadline: arriveBefore - destination.minutes},
+  })));
+  if (ranked && !request.scope) return rankedFrontier(sources.map((source, index) => ({...source, index})), request.rank, limit, search, notes);
+  const budget = Math.max(MIN_PAIR_SEARCHES, Math.ceil(Math.max(limit, 3) * SEARCHES_PER_OPTION / sources.length));
   const found = new Map();
-  for (const [origin, destination] of pairs) {
-    const window = {start: leaveAfter + origin.minutes, last: Math.min(leaveBefore + origin.minutes, DAY - 1),
-      deadline: arriveBefore - destination.minutes};
-    // `pairs` names the searches an option came from, for checker to leave a sold-out train out of them. A direct
-    // train sold out from origin to destination is so in the direct search too, which may only run later.
-    const add = (results, maxTransfers) => {
+  for (const source of sources) {
+    const add = (results, searched) => {
       for (const result of results) {
-        const option = {origin, destination, result, leave: result.departure - origin.minutes, reach: result.arrival + destination.minutes};
-        const pairs = found.get(journeyKey(option))?.pairs ?? new Set();
-        for (const limit of new Set([maxTransfers, ...result.transfers ? [] : [0]])) pairs.add(`${origin.id}-${destination.id}-${limit}`);
-        found.set(journeyKey(option), {...option, pairs});
+        const option = tripOption(searched, result), key = journeyKey(option);
+        for (const pair of found.get(key)?.pairs ?? []) option.pairs.add(pair);
+        found.set(key, option);
       }
     };
-    const pair = {...query, from: origin.id, to: destination.id};
-    const results = await frontier({...pair, maxTransfers: request.maxTransfers}, window, budget, search, notes);
-    add(results, request.maxTransfers);
-    if (results.some(result => result.transfers)) add(await frontier({...pair, maxTransfers: 0}, window, budget, search, notes), 0);
+    // All positive transfer limits share the same train exclusions for this station pair.
+    const emptyWindows = [];
+    const results = await frontier(source.query, source.window, budget, search, notes, emptyWindows);
+    add(results, source);
+    // A faster trip can hide several alternatives that each change fewer times.
+    if (limit > 1) {
+      let cap = Math.max(0, ...results.map(result => result.transfers)) - 1;
+      while (cap > 0) {
+        const fewer = {...source, query: {...source.query, maxTransfers: cap}};
+        const alternatives = await frontier(fewer.query, fewer.window, budget, search, notes, emptyWindows);
+        add(alternatives, fewer);
+        cap = Math.max(0, ...alternatives.map(result => result.transfers)) - 1;
+      }
+    }
+    if (results.some(result => result.transfers)) {
+      const direct = {...source, query: {...source.query, maxTransfers: 0}};
+      add(await frontier(direct.query, direct.window, budget, search, notes), direct);
+    }
   }
   return nonDominated([...found.values()]);
 }
 
 // `input` is validated by the tool: station ids, minutes relative to midnight of `date`, router options.
 // With `scope`, options within those lines come first, followed by up to `alternatives` options outside them
-// that leave later, arrive earlier or change less than every option within. With `via`, every option rides that
-// line on some leg.
+// that leave later, arrive earlier or change less than every option within. With `via`, every option rides all
+// required lines on its legs.
 export async function planTrip(timetable, input) {
-  const request = {...input, leftTickets: ticketLookup(timetable)};
+  let {via} = input;
+  if (Array.isArray(via)) {
+    const lines = new Map();
+    for (const line of via) {
+      const key = lineKey(line);
+      if (!lines.has(key)) lines.set(key, line);
+    }
+    via = [...lines.values()];
+  }
+  const request = {...input, via, maxTransfers: input.maxTransfers === null ? Infinity : input.maxTransfers,
+    leftTickets: ticketLookup(timetable)};
   const notes = new Set();
   if (!request.verify) notes.add('未经 12306 开行日历核验，开行情况只按离线时刻表判断，停运车次可能混入');
-  const chosen = request.via ? await viaChoice(timetable, request, notes) : await searchChoice(timetable, request, notes);
+  const single = Array.isArray(via) && via.length === 1 ? via[0] : via;
+  const chosen = typeof single === 'string' && request.maxTransfers !== Infinity
+    ? await viaChoice(timetable, {...request, via: single}, notes) : await searchChoice(timetable, request, notes);
   const options = await mapLimited(chosen, 2, option => describe(timetable, request, option));
   const lastArrival = request.arriveBefore - 1;
   const window = {
@@ -291,7 +405,8 @@ export async function planTrip(timetable, input) {
     arriveBy: `${addDays(request.date, Math.floor(lastArrival / DAY))} ${formatTime(lastArrival % DAY)}`,
   };
   if (!options.length) {
-    notes.add(`当前条件下没有找到方案。出发窗口为 ${window.leaveAfter}–${window.leaveBefore}，最晚到达 ${window.arriveBy}，最多换乘 ${request.maxTransfers} 次。`);
+    const transfers = request.maxTransfers === Infinity ? '不限换乘次数' : `最多换乘 ${request.maxTransfers} 次`;
+    notes.add(`当前条件下没有找到方案。出发窗口为 ${window.leaveAfter}–${window.leaveBefore}，最晚到达 ${window.arriveBy}，${transfers}。`);
   }
   return {
     date: request.date,
@@ -312,10 +427,12 @@ export async function planTrip(timetable, input) {
 async function searchChoice(timetable, request, notes) {
   const {scope, rank, limit} = request;
   const checks = checker(timetable, request, notes);
+  const via = request.via && viaCoverage(timetable, [].concat(request.via), request.types);
+  const ranked = rank === 'arrival' || Boolean(via) || request.maxTransfers === Infinity;
   // Lines outside the scope only matter to the scoped search.
   const outside = new Map();
   const scoped = scope && planSearch(timetable, scope, outside, checks);
-  const unscoped = (!scope || request.alternatives) && planSearch(timetable, null, new Map(), checks);
+  const unscoped = (!scope || request.alternatives) && planSearch(timetable, null, new Map(), checks, via);
   const named = scope?.filter(item => item !== '城际' && item !== '高铁') ?? [];
   // Options riding a line the request names come first.
   const usesNamed = option => named.length > 0 && option.result.legs.some(leg => sectionsOf(timetable, leg).some(section => onNamedLine(section, named)));
@@ -323,8 +440,8 @@ async function searchChoice(timetable, request, notes) {
   const failed = new Map();
   for (;;) {
     const [within, everything] = await timetable.exclusive(async () => [
-      scoped ? await collect(timetable, request, scoped, notes) : [],
-      unscoped ? await collect(timetable, request, unscoped, notes) : [],
+      scoped ? await collect(request, scoped, notes, ranked) : [],
+      unscoped ? await collect(request, unscoped, notes, ranked) : [],
     ]);
     let chosen;
     if (scope) {
@@ -333,12 +450,13 @@ async function searchChoice(timetable, request, notes) {
       chosen = [...within.sort(order).slice(0, limit).map(option => ({...option, inScope: true})),
         ...better.sort(order).slice(0, request.alternatives).map(option => ({...option, inScope: false, gains: gainsOver(within, option)}))];
     } else {
-      chosen = everything.sort(order).slice(0, limit);
+      chosen = ranked ? everything : everything.sort(order).slice(0, limit);
     }
     if (chosen.some(option => [...option.pairs].every(pair => failed.get(journeyKey(option))?.has(pair)))) {
       throw new Error('12306 核验结果未能用于重新搜索，请稍后重试');
     }
-    const checked = await Promise.all(chosen.map(option => checks.check(option, option.pairs)));
+    const checked = await Promise.all(chosen.map(option => checks.check(
+      {...option, result: expandResult(timetable.network, option.result)}, option.pairs)));
     chosen.forEach((option, i) => {
       if (!checked[i]) failed.set(journeyKey(option), new Set([...failed.get(journeyKey(option)) ?? [], ...option.pairs]));
     });
@@ -355,11 +473,9 @@ async function searchChoice(timetable, request, notes) {
 // `checks` until `limit` pass, each check's outcome passed back so a failed option's train is composed again.
 // Only composing uses the network; 12306 is asked outside Timetable.exclusive.
 async function viaChoice(timetable, request, notes) {
-  const trains = viaTrains(timetable, request);
+  const trains = viaTrains(timetable, request.via, request.types);
   const checks = checker(timetable, request, notes);
-  // The options plain searches find that happen to ride the line start the pool, so composing only adds to them.
-  const seeds = await timetable.exclusive(async () => (await collect(timetable, request, planSearch(timetable, null, new Map(), checks), notes))
-    .filter(option => option.result.legs.some(leg => sectionsOf(timetable, leg).some(section => onNamedLine(section, [request.via])))));
+  const seeds = await timetable.exclusive(() => collect(request, planSearch(timetable, null, new Map(), checks), notes));
   const options = viaOptions(timetable, request, trains, checks, notes, seeds);
   const passed = [];
   let step = await timetable.exclusive(() => options.next());
