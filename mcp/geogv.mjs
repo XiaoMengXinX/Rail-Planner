@@ -78,9 +78,18 @@ export function findLine(name) {
   const lines = [...Object.values(catalog), ...connections.map(connection => ({
     ...connection, type: '联络线', stations: [],
   }))];
-  const wanted = bare(name);
-  const line = lines.find(item => bare(item.name) === wanted);
-  if (!line) return {matches: [...new Set(lines.filter(item => item.name.includes(wanted)).map(item => item.name))].slice(0, 20)};
+  const wanted = name.trim(), shortName = bare(wanted);
+  let line = lines.find(item => item.name === wanted) ?? lines.find(item => bare(item.name) === shortName);
+  if (!line) {
+    const key = lineKey(wanted);
+    const aliases = new Map();
+    for (const entry of lines) {
+      if (lineKey(entry.name) === key && !aliases.has(entry.name)) aliases.set(entry.name, entry);
+    }
+    if (aliases.size > 1) return {matches: [...aliases.keys()].slice(0, 20)};
+    line = aliases.values().next().value;
+  }
+  if (!line) return {matches: [...new Set(lines.filter(item => item.name.includes(shortName)).map(item => item.name))].slice(0, 20)};
   const topology = connections.find(connection => connection.name === line.name);
   return {line: {name: line.name, type: line.type ?? null, designSpeed: line.designSpeed ?? null, tracks: line.tracks ?? null,
     electrified: line.electrified ?? null, updated: line.updated ?? null,

@@ -109,7 +109,8 @@ tool('line_info', '线路资料（来自中国铁路地图）：线路类型、�
   {line: z.string().min(1).describe('线路名，如“珠机城际”“广深港高速”')},
   async ({line}) => {
     const result = findLine(line);
-    if (!result.line) throw new Error(`中国铁路地图没有线路“${line}”${result.matches.length ? `，相近的有：${result.matches.join('、')}` : ''}`);
+    if (!result.line) throw new Error(result.matches.length
+      ? `请为“${line}”指定中国铁路地图的目录名称：${result.matches.join('、')}` : `中国铁路地图没有线路“${line}”`);
     const t = await timetable();
     result.line.stations = result.line.stations.map(station => ({...station, inTimetable: t.byName.has(station.name)}));
     return result;
