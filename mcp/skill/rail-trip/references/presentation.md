@@ -11,13 +11,13 @@
 
 ## 支持 MCP Apps 的客户端
 
-Claude、ChatGPT、VS Code、Cursor、Codex Desktop、ZCode 等支持 MCP Apps 的客户端，在调用 `show_results` 时显示一张结果卡片，样式和下面的HTML模板相同。`plan_trip`、`train_route` 本身不显示卡片，查询过程中的结果不会出现在对话里。卡片已经出现时不用再生成HTML文件，回答只补充表格之外的结论和风险。
+Claude、ChatGPT、VS Code、Cursor、Codex Desktop、ZCode 等支持 MCP Apps 的客户端，在调用 `show_results` 时显示一张结果卡片，样式和下面的HTML模板相同。`plan_trip`、`train_route`、`query_tickets` 本身不显示卡片，查询过程中的结果不会出现在对话里。卡片已经出现时不用再生成HTML文件，回答只补充表格之外的结论和风险。
 
 ## Desktop
 
-客户端不支持 MCP Apps、但能预览HTML文件时，使用[HTML模板](../assets/result.html)渲染本次结果。行程列表展示各方案的出发和到达时刻、总时长、换乘与票价余票。点击一行可展开分程时间轴，同时只展开一条方案。范围外方案可从列表下方展开。生成HTML文件后给出可打开的文件路径，供客户端预览。
+客户端不支持 MCP Apps、但能预览HTML文件时，使用[HTML模板](../assets/result.html)渲染本次结果。行程列表展示各方案的出发和到达时刻、总时长、换乘与票价余票。点击一行可展开分程时间轴，同时只展开一条方案。范围外方案可从列表下方展开。余票列表每行一趟车，点击可展开这趟车在离线时刻表里的全部经停站和到时、发时、停留，上下车站标为蓝色，乘车区间外的车站显示为灰色；经停站由 `show_results` 补入，渲染文件时使用 `show_results` 的结果。生成HTML文件后给出可打开的文件路径，供客户端预览。
 
-查询完成后调用 `show_results`，把返回的 `structuredContent`（`format: "json"` 时文本内容就是它）存成文件，用 `results` 类型渲染。单个 `plan_trip`、`train_route` 结果也可分别用 `plan`、`route` 类型渲染。文件只包含结果对象。渲染命令使用仓库里 `mcp/render-result.mjs`，通过 npx 安装时先克隆仓库并运行 `npm install`。
+查询完成后调用 `show_results`，把返回的 `structuredContent`（`format: "json"` 时文本内容就是它）存成文件，用 `results` 类型渲染。单个 `plan_trip`、`train_route`、`query_tickets` 结果也可分别用 `plan`、`route`、`tickets` 类型渲染。文件只包含结果对象。渲染命令使用仓库里 `mcp/render-result.mjs`，通过 npx 安装时先克隆仓库并运行 `npm install`。
 
 ```sh
 node /path/to/rail-planner/mcp/render-result.mjs plan html < result.json > itinerary.html

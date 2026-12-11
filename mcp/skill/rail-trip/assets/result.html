@@ -71,6 +71,24 @@
     }
     .trip-columns { padding-block: 3px; background: var(--wash); color: var(--muted); font-size: 12px; }
     .trip + .trip, .trip-columns + .trip { border-top: .5px solid var(--line); }
+    .tickets .trip-grid { grid-template-columns: 10px minmax(48px, .4fr) minmax(98px, .9fr) minmax(40px, .35fr) minmax(0, 1.6fr); }
+    .tickets .seats { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 0; }
+    .tickets .seat { white-space: nowrap; }
+    .stops { display: grid; max-width: 420px; margin: 0; padding: 0; list-style: none; font-size: 12px; line-height: 28px; }
+    .stops li { position: relative; display: grid; grid-template-columns: 12px minmax(0, 1fr) 48px 48px 40px; gap: 8px; align-items: center; }
+    .stops li > span:nth-child(n+3) { text-align: right; white-space: nowrap; }
+    .stops b { font-weight: 400; overflow-wrap: anywhere; }
+    .stops .stops-head, .stops .off { color: var(--muted); }
+    .stops .end { color: var(--fast-text); }
+    /* The rail runs through the centre of the 12px marker column: half above and half below each stop. */
+    .stops .stop::before, .stops .stop::after { content: ""; position: absolute; left: 5px; width: 2px; height: 50%; background: var(--line); }
+    .stops .stop::before { top: 0; }
+    .stops .stop::after { bottom: 0; }
+    .stops .stop.up::before, .stops .stop.down::after { background: var(--fast); }
+    .stops .stops-head + .stop::before, .stops .stop:last-child::after { display: none; }
+    .stops .mark { position: relative; z-index: 1; justify-self: center; width: 10px; height: 10px; border: 2px solid var(--line); border-radius: 50%; background: var(--surface); }
+    .stops .ride .mark { border-color: var(--fast); }
+    .stops .end .mark { border-color: var(--fast); background: var(--fast); }
     .trip > summary, .outside-trips > summary { cursor: pointer; list-style: none; }
     .trip > summary::-webkit-details-marker, .outside-trips > summary::-webkit-details-marker { display: none; }
     .trip > summary:hover, .trip[open] > summary { background: var(--wash); }

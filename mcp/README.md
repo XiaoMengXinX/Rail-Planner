@@ -26,7 +26,7 @@ rail-planner MCP 是为 AI 助手提供国铁出行规划能力的 MCP 服务，
 | `train_schedule` | 车次经停时刻和指定日期是否开行 |
 | `train_route` | 12306车次地图径路、途经节点和cnrail线路候选 |
 | `query_tickets` | 两站间某天的余票和票价 |
-| `show_results` | 一次展示若干 `plan_trip`、`train_route` 结果，支持 MCP Apps 的客户端显示结果卡片 |
+| `show_results` | 一次展示若干 `plan_trip`、`train_route`、`query_tickets` 结果，支持 MCP Apps 的客户端显示结果卡片 |
 
 `plan_trip` 接受多个候选出发站和到达站，每个站可以带上市内交通分钟数。工具对每一组出发站和到达站，在出发时间窗口内反复调用搜索器：先找出用时最短的方案，再分别在“到达更早”和“出发更晚”两个子窗口里继续搜索，得到一组互不被支配的方案，最后按最早到达或门到门用时排序。每个方案都已用 12306 开行日历核验。
 
@@ -39,7 +39,7 @@ rail-planner MCP 是为 AI 助手提供国铁出行规划能力的 MCP 服务，
 
 `plan_trip`、`query_tickets`、`train_schedule`、`train_route` 的 `format` 参数可选 `json`、`markdown`、`text`。选后两种时，文本内容是排好版的结果，`structuredContent` 里仍有完整的结构化数据，方便接入聊天机器人。
 
-Desktop客户端可将 `plan_trip`、`train_route` 或 `show_results` 的结果传入 `node mcp/render-result.mjs <plan|route|results> html`，生成可离线预览的HTML。TUI直接用 `format: "markdown"`。两端共用表格定义，使用方式见[展示模板](skill/rail-trip/references/presentation.md)。
+Desktop客户端可将 `plan_trip`、`train_route`、`query_tickets` 或 `show_results` 的结果传入 `node mcp/render-result.mjs <plan|route|tickets|results> html`，生成可离线预览的HTML。TUI直接用 `format: "markdown"`。两端共用表格定义，使用方式见[展示模板](skill/rail-trip/references/presentation.md)。
 
 `train_route` 传入车次 `train` 和列车始发日 `date`，可用 `from`、`to` 按12306径路节点名称截取区段。`segments` 按12306的 `index` 排序，端点可以是列车不停靠的车站或线路所。`lineCandidates` 来自cnrail的站序和联络线接轨数据，空数组表示线路待确认。设 `includeGeometry: true` 可取得12306原始坐标折线，供绘图使用。结果按车次和始发日在进程内缓存5分钟，`plan_trip` 的搜索过程独立运行。
 
@@ -53,7 +53,7 @@ Markdown和纯文本按行车顺序展示换线，例如 `达成线→高南线`
 
 行程详情中的车型来自路路通`jlb.dat`，按车次和列车始发日匹配。查到时，结果的分程含`rollingStock`字段，内容可能包含重联等编组说明。
 
-`show_results` 带有 MCP Apps 视图 `ui://rail-planner/result.html`。客户端每调用一次带视图的工具就显示一张卡片，所以查询工具不带视图：`plan_trip`、`train_route` 的结果带 `resultId`，server 在进程内保留最近 50 个，AI 查询完成后用 `show_results` 按顺序传入要展示的 `resultId`，可附总标题和每个结果的小标题。Claude、ChatGPT、VS Code、Cursor、Codex Desktop、ZCode 等支持 MCP Apps 的客户端显示一张结果卡片，其他客户端得到 `format` 指定的文本。视图由 `app-view.mjs` 生成，把 `skill/rail-trip/assets/result.html`、`format.mjs` 和 `web/dates.mjs` 内联成一个页面，和 HTML 文件、Markdown 共用同一套渲染代码。修改 Markdown 表格后运行 `node scripts/build-tui-examples.mjs`，重新生成 skill 里的 TUI 范例。
+`show_results` 带有 MCP Apps 视图 `ui://rail-planner/result.html`。客户端每调用一次带视图的工具就显示一张卡片，所以查询工具不带视图：`plan_trip`、`train_route`、`query_tickets` 的结果带 `resultId`，server 在进程内保留最近 50 个，AI 查询完成后用 `show_results` 按顺序传入要展示的 `resultId`，可附总标题和每个结果的小标题。Claude、ChatGPT、VS Code、Cursor、Codex Desktop、ZCode 等支持 MCP Apps 的客户端显示一张结果卡片，其他客户端得到 `format` 指定的文本。视图由 `app-view.mjs` 生成，把 `skill/rail-trip/assets/result.html`、`format.mjs` 和 `web/dates.mjs` 内联成一个页面，和 HTML 文件、Markdown 共用同一套渲染代码。修改 Markdown 表格后运行 `node scripts/build-tui-examples.mjs`，重新生成 skill 里的 TUI 范例。
 
 换站换乘默认只允许中国铁路地图标明可直接换乘的车站对，例如广州南和番禺。路路通整座城市的同城分组需要显式打开。
 

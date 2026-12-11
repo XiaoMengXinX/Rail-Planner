@@ -175,15 +175,17 @@ function planText(plan) {
   return lines.join('\n');
 }
 
+const ticketsTitle = result => `${result.date} ${result.from} → ${result.to}`;
+
 function ticketsMarkdown(result) {
-  return [`## ${result.date} ${result.from} → ${result.to}`, result.trains.length
+  return [`## ${ticketsTitle(result)}`, result.trains.length
     ? table(['车次', '出发', '到达', '历时', '票价余票'], result.trains.map(train =>
       [train.train, train.departure, train.arrival, train.duration, seatList(train.seats) || train.status]))
     : '没有车次'].join('\n\n');
 }
 
 function ticketsText(result) {
-  return [`${result.date} ${result.from} → ${result.to}`, ...(result.trains.length ? result.trains.map(train =>
+  return [ticketsTitle(result), ...(result.trains.length ? result.trains.map(train =>
     `${train.train} ${train.departure}-${train.arrival}（${train.duration}）${seatList(train.seats) || train.status}`) : ['没有车次'])].join('\n');
 }
 
@@ -224,8 +226,8 @@ function routeText(result) {
     ...(result.lineChanges ?? []).map(change => `${switchPlace(change)}换线：${switchLines(change)}`)].join('\n');
 }
 
-// Several plan_trip or train_route results shown together, such as the legs of a trip planned in parts. The title
-// heads two or more results; a single result keeps its own heading.
+// Several plan_trip, train_route or query_tickets results shown together, such as the legs of a trip planned in
+// parts. The title heads two or more results; a single result keeps its own heading.
 const resultsRenderer = format => ({title, results}) => [
   ...(title && results.length > 1 ? [format === 'markdown' ? `# ${title}` : title] : []),
   ...results.flatMap(({kind, result, label}) => [...(label ? [format === "markdown" ? `**${label}**` : `【${label}】`] : []),
@@ -356,7 +358,40 @@ function routeHtml(result) {
   return `<article class="option"><div class="detail"><ol class="axis untimed">${items.join('')}</ol>${changes}</div></article>`;
 }
 
-// Title text and body HTML of a plan_trip or train_route result, or of several shown together.
+// A ticket row unfolds into the train's stops as 12306 lists them: the boarding and alighting stations marked, the
+// stops ridden through in full tone and the others muted.
+function ticketStops(train, {from, to}) {
+  if (!train.stops) return '<p class="notes">离线时刻表里没有这趟车的经停站</p>';
+  const board = train.stops.findIndex(stop => stop.station === from);
+  const alight = train.stops.findIndex(stop => stop.station === to);
+  const cell = value => value ? escapeHtml(value) : '----';
+  const items = train.stops.map((stop, i) => {
+    const kind = i === board || i === alight ? 'end' : i > board && i < alight ? 'ride' : 'off';
+    const rail = `${i > board && i <= alight ? ' up' : ''}${i >= board && i < alight ? ' down' : ''}`;
+    return `<li class="stop ${kind}${rail}"><span class="mark"></span><b>${escapeHtml(stop.station)}</b>`
+      + `<span>${cell(stop.arrive)}</span><span>${cell(stop.depart)}</span><span>${stop.stayMinutes == null ? '----' : `${stop.stayMinutes}分`}</span></li>`;
+  });
+  return `<ol class="stops"><li class="stops-head" aria-hidden="true"><span></span><span>站名</span><span>到时</span><span>发时</span><span>停留</span></li>${items.join('')}</ol>`;
+}
+
+function ticketsHtml(result) {
+  const rows = result.trains.map(train => `<details class="trip" name="rail-ticket">
+  <summary class="trip-grid">
+    <span class="chevron" aria-hidden="true"></span>
+    <strong>${escapeHtml(train.train)}</strong>
+    <span>${clockHtml(train.departure)} <span class="trip-arrow">→</span> ${clockHtml(train.arrival)}</span>
+    <span>${escapeHtml(train.duration)}</span>
+    <div>${seatChips(train)}</div>
+  </summary>
+  <div class="trip-detail">${ticketStops(train, result)}</div>
+</details>`);
+  return `<div class="plan-results tickets">${rows.length ? `<div class="trip-list">
+    <div class="trip-grid trip-columns" aria-hidden="true"><span></span><span>车次</span><span>出发 → 到达</span><span>历时</span><span>票价余票</span></div>
+    ${rows.join('\n')}
+  </div>` : '<p class="notes">没有车次</p>'}</div>`;
+}
+
+// Title text and body HTML of a plan_trip, train_route or query_tickets result, or of several shown together.
 export function htmlParts(kind, result) {
   if (kind === 'results') {
     const parts = result.results.map(({kind: partKind, result: part, label}) => {
@@ -371,6 +406,7 @@ export function htmlParts(kind, result) {
     const heading = planHeading(result);
     return {title: `${result.date} ${heading}`, heading, body: planHtml(result)};
   }
+  if (kind === 'tickets') return {title: ticketsTitle(result), body: ticketsHtml(result)};
   return {title: routeTitle(result), body: routeHtml(result)};
 }
 

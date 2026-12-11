@@ -26,7 +26,7 @@ const server = new McpServer({name: 'rail-planner', version: '0.1.0'}, {
   instructions: '国铁出行规划。时刻表来自路路通离线数据，开行状态、余票和票价查询 12306，线路资料来自中国铁路地图（cnrail.geogv.org）。'
     + '规划行程用 plan_trip；车站名不确定时先用 find_stations；需要了解线路走向、车站所在线路或可换乘车站时用 line_info、station_info。\n'
     + '查询指定车次的途经节点、跨线径路或联络线时用 train_route。\n'
-    + 'plan_trip 和 train_route 的结果带 resultId。每次回答（包括追问和重新规划）查询完成后，都用 show_results 一次展示要给用户看的结果，不要自己手写行程表：'
+    + 'plan_trip、train_route 和 query_tickets 的结果带 resultId。每次回答（包括追问和重新规划）查询完成后，都用 show_results 一次展示要给用户看的结果，不要自己手写行程表或车次表：'
     + '支持 MCP Apps 的客户端显示一张结果卡片，其他客户端得到排好版的文本。\n'
     + RENUMBERING_RULES,
 });
@@ -36,12 +36,12 @@ const format = z.enum(['json', 'markdown', 'text']).default('json')
 
 // Hosts that support MCP Apps draw a card for every call of a tool with a view, so only show_results has one: the
 // searches of a plan return result ids, and the answer shows the results it settles on once.
-server.registerResource('result-view', VIEW_URI, {title: '行程和径路结果', mimeType: VIEW_MIME_TYPE},
+server.registerResource('result-view', VIEW_URI, {title: '查询结果', mimeType: VIEW_MIME_TYPE},
   async uri => ({contents: [{uri: uri.href, mimeType: VIEW_MIME_TYPE, text: buildView()}]}));
 const VIEWS = new Set(['results']);
 
-// plan_trip and train_route results by id, the oldest dropped beyond KEPT_RESULTS.
-const SHOWN = new Set(['plan', 'route']);
+// plan_trip, train_route and query_tickets results by id, the oldest dropped beyond KEPT_RESULTS.
+const SHOWN = new Set(['plan', 'route', 'tickets']);
 const KEPT_RESULTS = 50;
 const kept = new Map();
 let resultCount = 0;
@@ -248,7 +248,7 @@ tool('train_route', '查指定始发日和车次的 12306 地图径路，含部�
     includeGeometry: z.boolean().default(false).describe('附上 12306 原始坐标折线，适合绘图'),
   }, trainRoute, 'route');
 
-tool('show_results', '展示 plan_trip、train_route 的结果。支持 MCP Apps 的客户端在对话里显示一张结果卡片，'
+tool('show_results', '展示 plan_trip、train_route、query_tickets 的结果。支持 MCP Apps 的客户端在对话里显示一张结果卡片，'
   + '其他客户端得到 format 指定的排版文本。规划过程中的查询不用展示，回答前对最终要给用户看的结果调用一次；'
   + '分段规划的结果（如漠河到哈尔滨、哈尔滨到海口）可以按行程顺序一起展示。',
   {
@@ -260,8 +260,36 @@ tool('show_results', '展示 plan_trip、train_route 的结果。支持 MCP Apps
     const missing = ids.filter(id => !kept.has(id));
     if (missing.length) throw new Error(`找不到结果 ${missing.join('、')}，请重新查询后再展示`);
     if (labels && labels.length !== ids.length) throw new Error('labels 的数量要和 results 相同');
-    return {...(title && {title}), results: ids.map((id, index) => ({resultId: id, ...(labels && {label: labels[index]}), ...kept.get(id)}))};
+    const t = await timetable();
+    const results = await Promise.all(ids.map(async (id, index) => {
+      const {kind, result} = kept.get(id);
+      return {resultId: id, ...(labels && {label: labels[index]}), kind, result: kind === 'tickets' ? await withStops(t, result) : result};
+    }));
+    return {...(title && {title}), results};
   }, 'results');
+
+// Each train of a query_tickets result with its stops from the offline timetable, which the card unfolds like the
+// 12306 list. Of several records of one code, the one running on the date by the offline rules. Only the shown
+// results carry them, so the searches before an answer stay short.
+function withStops(t, result) {
+  const day = dateDay(result.date);
+  return t.exclusive(network => {
+    network.serviceCalendars = new Map();
+    return {...result, trains: result.trains.map(train => {
+      const records = network.trains.flatMap(record => {
+        if (!record.c.includes(train.train)) return [];
+        const names = record.s.map(([station]) => t.name(station));
+        const board = names.indexOf(result.from);
+        return board >= 0 && names.indexOf(result.to) > board ? [{record, originDay: day - Math.floor(record.s[board][2] / DAY)}] : [];
+      });
+      const {record} = records.find(({record, originDay}) => operates(network, record, originDay)) ?? records[0] ?? {};
+      return record ? {...train, stops: record.s.map(([station, arrival, departure], i) => ({
+        station: t.name(station), arrive: i ? dayClock(arrival) : null, depart: departure >= 0 ? dayClock(departure) : null,
+        ...(i && departure >= 0 && {stayMinutes: departure - arrival}),
+      }))} : train;
+    })};
+  });
+}
 
 tool('query_tickets', '查询 12306 两站之间某天的余票和各席别票价，只返回在这两个站上下车的车次。',
   {

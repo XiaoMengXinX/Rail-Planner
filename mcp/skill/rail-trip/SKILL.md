@@ -17,7 +17,7 @@ rail-planner MCP 提供以下工具。参数名要和下表完全一致；客户
 | `train_schedule` | 某车次的经停时刻和累计里程，可核验某天是否开行 | `train` | `date`、`format` |
 | `train_route` | 指定车次的12306径路节点、折线和cnrail线路候选 | `train`、`date` | `from`、`to`、`includeGeometry`、`format` |
 | `query_tickets` | 两站间某天的 12306 余票和票价 | `from`、`to`、`date` | `trainTypes`、`departAfter`、`departBefore`、`format` |
-| `show_results` | 一次展示最终要给用户看的 `plan_trip`、`train_route` 结果，支持 MCP Apps 的客户端显示结果卡片 | `results` | `title`、`labels`、`format` |
+| `show_results` | 一次展示最终要给用户看的 `plan_trip`、`train_route`、`query_tickets` 结果，支持 MCP Apps 的客户端显示结果卡片 | `results` | `title`、`labels`、`format` |
 
 `plan_trip` 的调用示例：用户从前海出发去琶洲，时刻表里还没有前海湾站，所以用高德地图找到附近的深圳机场站和深圳北作候选，并带上高德算出的从前海过去的分钟数；琶洲有同名车站，分钟数为 0。
 
@@ -126,7 +126,7 @@ rail-planner MCP 提供以下工具。参数名要和下表完全一致；客户
 
 ## 5. 回答
 
-行程规划和线路分析使用[展示模板](references/presentation.md)。`plan_trip`、`train_route` 的结果带 `resultId`，规划过程中的查询只用来比较和取舍，不直接展示。每次回答，包括追问、换条件重新规划和对比几种走法，只要用到 `plan_trip`、`train_route` 的结果，都在查询完成后调用一次 `show_results` 展示，不要自己手写行程表。之前查过的 `resultId` 仍可使用，对比新旧方案时一起传入。`show_results` 的用法：`results` 按展示顺序列出 `resultId`，分段规划的结果（如漠河到哈尔滨、哈尔滨到海口）一起传入，并用 `title` 写总行程，例如“漠河 → 海口”；只展示一个结果时不传 `title`。对比同一段行程的几种走法时，用 `labels` 给每个结果写小标题，例如“原方案”“少换乘”“最省钱”。支持 MCP Apps 的客户端会显示一张结果卡片，其他客户端用 `format: "markdown"` 拿到排好版的表格。Pi等TUI、聊天和支持Markdown的Bot直接呈现MCP生成的Markdown表格，格式见[TUI表格范例](references/tui-examples.md)。不支持 MCP Apps、只能预览HTML文件的Desktop UI使用固定HTML模板，通过本地渲染命令生成文件。
+行程规划和线路分析使用[展示模板](references/presentation.md)。`plan_trip`、`train_route`、`query_tickets` 的结果带 `resultId`，规划过程中的查询只用来比较和取舍，不直接展示。每次回答，包括追问、换条件重新规划和对比几种走法，只要用到这些结果，都在查询完成后调用一次 `show_results` 展示，不要自己手写行程表或车次表。用户要看两站间的车次清单时，用 `query_tickets` 的 `departAfter`、`departBefore` 圈定时段，再展示它的结果。之前查过的 `resultId` 仍可使用，对比新旧方案时一起传入。`show_results` 的用法：`results` 按展示顺序列出 `resultId`，分段规划的结果（如漠河到哈尔滨、哈尔滨到海口）一起传入，并用 `title` 写总行程，例如“漠河 → 海口”；只展示一个结果时不传 `title`。对比同一段行程的几种走法时，用 `labels` 给每个结果写小标题，例如“原方案”“少换乘”“最省钱”。支持 MCP Apps 的客户端会显示一张结果卡片，其他客户端用 `format: "markdown"` 拿到排好版的表格。Pi等TUI、聊天和支持Markdown的Bot直接呈现MCP生成的Markdown表格，格式见[TUI表格范例](references/tui-examples.md)。不支持 MCP Apps、只能预览HTML文件的Desktop UI使用固定HTML模板，通过本地渲染命令生成文件。
 
 回答里的时刻、时长、距离、票价和余票都只能来自工具返回的结果。工具没给的数字不要估算或补充，写“未查到”；也不要按自己的经验修改工具给的数字。
 

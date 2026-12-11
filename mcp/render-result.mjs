@@ -2,8 +2,8 @@ import {readFileSync} from 'node:fs';
 import {fillTemplate, htmlParts, renderers} from './format.mjs';
 
 const [kind, format] = process.argv.slice(2);
-if (!['plan', 'route', 'results'].includes(kind) || !['html', 'markdown'].includes(format)) {
-  console.error('Usage: node render-result.mjs <plan|route|results> <html|markdown> < result.json');
+if (!['plan', 'route', 'tickets', 'results'].includes(kind) || !['html', 'markdown'].includes(format)) {
+  console.error('Usage: node render-result.mjs <plan|route|tickets|results> <html|markdown> < result.json');
   process.exit(1);
 }
 
