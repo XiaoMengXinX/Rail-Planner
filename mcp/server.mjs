@@ -155,11 +155,11 @@ tool('plan_trip',
     tickets: z.boolean().default(true).describe('在结果中附上 12306 余票和票价。所乘区间既无余票、也不能候补的车次会被排除后重新搜索；'
       + '只能候补的席别 waitlist 为 true，方案的 waitlist 为 true 表示有一程要候补'),
     requireTickets: z.boolean().default(false).describe('只要有票的方案，用户明确要求有票时才打开：所乘区间没有余票的车次（包括只能候补的）会被排除后重新搜索。'
-      + '查不到余票的区段（如超出预售期）不排除。打开时即使 tickets 为 false 也会查询余票'),
+      + '查不到余票的区段（如超出预售期）不排除。打开时会查询余票并附在结果中'),
     seatChange: z.boolean().default(false).describe('车内换座，用户明确要这种方案时才打开：直达车全程没有余票时，'
       + `在途经站中从中间往两边找最多 ${SEAT_CHANGE_STOPS} 个车站，前后两段都有余票的作为换座站，写在该程的 seatChange。换乘方案不查。打开时会查询余票`),
     verify: z.boolean().default(true).describe('用 12306 开行日历核验每趟车当天是否开行。关闭后只按离线时刻表判断，'
-      + '停运车次可能混入；同时关闭 tickets 和 requireTickets 时完全不访问 12306'),
+      + '停运车次可能混入；同时关闭 tickets、requireTickets 和 seatChange 时完全不访问 12306'),
   },
   async input => {
     checkQueryDate(input.date);
@@ -186,7 +186,7 @@ tool('plan_trip',
       origins: stationsOf(input.origins), destinations: stationsOf(input.destinations),
       types: input.trainTypes ?? TRAIN_TYPES, maxTransfers: input.maxTransfers, minTransfer: input.minTransferMinutes,
       cityTransfer, cityPairs, strict: input.strict, scope: input.lines, alternatives: input.alternatives,
-      rank: input.rank, limit: input.limit, tickets: input.tickets || input.seatChange, requireTickets: input.requireTickets,
+      rank: input.rank, limit: input.limit, tickets: input.tickets || input.seatChange || input.requireTickets, requireTickets: input.requireTickets,
       seatChange: input.seatChange, verify: input.verify,
     });
   }, 'plan');

@@ -105,7 +105,7 @@ function planSearch(timetable, request, scope, state) {
       const outside = scope ? result.legs.filter(leg => outsideOf(leg, scope).length) : [];
       for (const leg of outside) state.outside.add(leg.codes[0]);
       if (outside.length) continue;
-      if (request.tickets || request.requireTickets) {
+      if (request.tickets) {
         const accepted = request.requireTickets ? ['seats'] : ['seats', 'waitlist'];
         const bookable = await Promise.all(result.legs.map(async leg => {
           const state = availability(await sectionTickets(timetable, request.date, leg));
