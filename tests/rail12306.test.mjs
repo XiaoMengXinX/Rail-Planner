@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {addDays,today} from '../web/dates.mjs';
 import {createNetwork,searchWindow} from '../web/router.mjs';
 import {planTrip} from '../mcp/planner.mjs';
-import {leftTickets} from '../mcp/rail12306.mjs';
+import {fetchCalendar,leftTickets} from '../mcp/rail12306.mjs';
 
 // A row of the web query: [1] booking button, [3] code, [6]/[7] telecodes, [8]-[10] times, [11] on sale, [37] waitlist, [39] seats.
 const row=(code,button,onSale,seats,from='AAA',to='BBB')=>{
@@ -36,6 +36,56 @@ test('left tickets fall back to the web query, serve every station pair of the t
   const queries=asked.length;
   assert.deepEqual(Object.keys((await leftTickets('AAC','BBB',date,['A','B']))['AAC-BBB']),['G7103']);
   assert.equal(asked.length,queries,'another station pair of the same cities is answered from the first query');
+});
+
+test('left tickets and fares refresh after ten minutes',async t=>{
+  const date=today(), queried=[];
+  let now=Date.now();
+  t.mock.method(Date,'now',()=>now);
+  t.mock.method(console,'error',()=>{});
+  t.mock.method(globalThis,'fetch',async input=>{
+    const url=new URL(input);
+    if(url.pathname.endsWith('leftTicket/init'))return new Response('',{headers:{'Set-Cookie':'JSESSIONID=1; Path=/'}});
+    if(url.pathname.includes('leftTicket/query')){
+      queried.push(url.href);
+      const seats=queried.length===1?'O010800021':'O012300002';
+      return Response.json({status:true,data:{result:[row('G42','预订','Y',seats,'BBA','BBC')]}});
+    }
+    return new Response('',{status:503});
+  });
+  const read=async()=> (await leftTickets('BBA','BBC',date,['BBA','BBC']))['BBA-BBC'].G42.seats[0];
+  const original=await read();
+  now+=599999;
+  assert.deepEqual(await read(),original);
+  assert.equal(queried.length,1);
+  now++;
+  assert.deepEqual(await read(),{seat:'二等座',price:123,left:2});
+  assert.equal(queried.length,2);
+});
+
+test('calendar refresh only renews the dates 12306 returned, and unlisted status expires',async t=>{
+  let now=Date.now(), listed=false, calls=0;
+  t.mock.method(Date,'now',()=>now);
+  t.mock.method(globalThis,'fetch',async (url,init)=>{
+    assert.match(String(url),/\/queryTrainDiagram$/);
+    const query=new URLSearchParams(init.body), date=query.get('queryDate');
+    calls++;
+    if(query.get('trainCode')==='G44'&&!listed)return Response.json({status:false,errorMsg:'M0025'});
+    return Response.json({status:true,data:{running_list:[{date,flag:listed?'1':'0'}]}});
+  });
+  assert.equal((await fetchCalendar('G43','20261213')).days['20261213'],'0');
+  assert.equal((await fetchCalendar('G44','20261213')).unlisted,true);
+  now+=1800000;
+  assert.equal((await fetchCalendar('G43','20261214')).days['20261214'],'0');
+  listed=true;
+  now+=1799999;
+  assert.equal((await fetchCalendar('G43','20261213')).days['20261213'],'0');
+  assert.equal((await fetchCalendar('G44','20261213')).unlisted,true);
+  assert.equal(calls,3);
+  now++;
+  assert.deepEqual((await fetchCalendar('G43','20261213')).days,{'20261213':'1','20261214':'0'});
+  assert.equal((await fetchCalendar('G44','20261213')).days['20261213'],'1');
+  assert.equal(calls,5);
 });
 
 test('planning with verification enabled and tickets disabled only requests the calendar',async t=>{

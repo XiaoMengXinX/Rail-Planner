@@ -6,7 +6,8 @@ import {addDays, today} from '../web/dates.mjs';
 
 // 12306 publishes trains, calendars and tickets from today up to 14 days ahead (the 10th reaches the 24th).
 const QUERY_DAYS = 14;
-const TICKET_TTL = 5 * 60 * 1000;
+const TICKET_TTL = 10 * 60 * 1000;
+const CALENDAR_TTL = 60 * 60 * 1000;
 // 12306 answers calendar requests with an occasional 502; a failed request is tried again after these pauses.
 const CALENDAR_RETRIES = [500, 1500];
 const calendars = new Map();
@@ -17,15 +18,35 @@ const tickets = new Map();
 export const mergeCalendars = (known, calendar) => !known ? calendar
   : {...calendar, unlisted: Boolean(known.unlisted && calendar.unlisted), days: {...known.days, ...calendar.days}};
 
-// One calendar covers a range of days; a date outside it asks 12306 again (see verified-search.mjs).
+function freshCalendar(code, now) {
+  const cached = calendars.get(code);
+  if (!cached) return;
+  for (const [day, {expires}] of cached.days) {
+    if (expires <= now) cached.days.delete(day);
+  }
+  if (cached.days.size) return {code, days: Object.fromEntries([...cached.days].map(([day, {flag}]) => [day, flag]))};
+  if (cached.unlistedUntil > now) return {code, unlisted: true, days: {}};
+  calendars.delete(code);
+}
+
+// A response refreshes only the days it actually lists.
 export async function fetchCalendar(code, date) {
-  const known = calendars.get(code);
+  const known = freshCalendar(code, Date.now());
   if (known && (known.unlisted || known.days[date] != null)) return known;
   for (let attempt = 0; ; attempt++) {
     try {
       const calendar = await fetchServiceCalendar(code, date);
-      calendars.set(code, mergeCalendars(calendars.get(code), calendar));
-      return calendars.get(code);
+      const now = Date.now(), expires = now + CALENDAR_TTL;
+      const fresh = freshCalendar(code, now);
+      if (calendar.unlisted) {
+        if (fresh && !fresh.unlisted) return fresh;
+        calendars.set(code, {days: new Map(), unlistedUntil: expires});
+        return calendar;
+      }
+      const days = calendars.get(code)?.days ?? new Map();
+      for (const [day, flag] of Object.entries(calendar.days)) days.set(day, {flag, expires});
+      calendars.set(code, {days});
+      return mergeCalendars(fresh, calendar);
     } catch (error) {
       if (attempt === CALENDAR_RETRIES.length) throw error;
       await new Promise(resolve => setTimeout(resolve, CALENDAR_RETRIES[attempt]));
