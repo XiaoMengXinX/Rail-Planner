@@ -288,13 +288,12 @@ function axis(option) {
     const change = option.changes?.[i - 1];
     if (change) items.push(link('walk', `<p>${change.walkTo ? '出站换乘，' : ''}换乘间隔${duration(change.waitMinutes)}</p>`));
     const kind = tone(leg.train);
-    const facts = [
-      ...(leg.rollingStock ? [leg.rollingStock] : []),
-      `乘车${duration(leg.minutes)}`,
-      ...(Number.isFinite(leg.km) ? [`${leg.km} km`] : []),
-    ].map(fact => `<span>${escapeHtml(fact)}</span>`).join('');
+    // Rolling stock descriptions run long, such as "25T，庞巴迪BSP，AC380V,集便", so they take a line of their own.
+    const facts = [duration(leg.minutes), ...(Number.isFinite(leg.km) ? [`${leg.km} km`] : [])]
+      .map(fact => `<span>${escapeHtml(fact)}</span>`).join('');
     items.push(node(leg.depart, leg.from, kind),
-      link(kind, `<p><strong>${escapeHtml(leg.train)}</strong>${facts}</p>${sub(lineNames(leg) + (leg.unlisted ? '，12306未收录此车次' : ''))}${seatChips(leg)}`),
+      link(kind, `<p><strong>${escapeHtml(leg.train)}</strong></p><p>${facts}</p>`
+        + `${leg.rollingStock ? `<p>${escapeHtml(leg.rollingStock)}</p>` : ''}${sub(lineNames(leg) + (leg.unlisted ? '，12306未收录此车次' : ''))}${seatChips(leg)}`),
       node(leg.arrive, leg.to, kind));
   });
   if (option.egressMinutes) items.push(link('walk', `<p>接驳${duration(option.egressMinutes)}</p>`), node(option.reachAt, '目的地', 'walk'));
