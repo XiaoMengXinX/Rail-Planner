@@ -110,15 +110,12 @@
         <mdui-menu-item value="O">其他</mdui-menu-item>
       </mdui-menu>
     </mdui-dropdown>
-    <div class="row city">
+    <div class="row options">
       <label class="switch"><mdui-switch id="city" checked-icon=""></mdui-switch>同城换乘</label>
-      <mdui-text-field id="city-buffer" variant="outlined" label="同城换乘时间" type="number" min="0" max="720" step="1" value="60" inputmode="numeric" suffix="分钟" required hidden disabled></mdui-text-field>
+      <mdui-text-field id="city-buffer" variant="outlined" label="同城换乘时间" type="number" min="0" max="720" step="1" value="60" inputmode="numeric" suffix="分钟" required disabled></mdui-text-field>
     </div>
-    <div class="actions">
-      <div class="switches">
-        <label class="switch"><mdui-switch id="strict" checked-icon=""></mdui-switch>严格校验</label>
-        <label class="switch"><mdui-switch id="fares" checked-icon=""></mdui-switch>查询票价</label>
-      </div>
+    <div class="row options">
+      <label class="switch"><mdui-switch id="strict" checked-icon=""></mdui-switch>严格校验</label>
       <mdui-button id="submit" type="submit" disabled>加载中</mdui-button>
     </div>
   </form>

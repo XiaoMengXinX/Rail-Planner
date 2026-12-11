@@ -229,7 +229,6 @@ mdui-button[aria-expanded="true"] svg[slot="end-icon"], mdui-button-icon[aria-ex
 .menu mdui-menu-item.active::part(container) { background: rgba(var(--mdui-color-on-surface), 0.08); }
 
 .row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.row.city { align-items: center; min-height: 56px; }
 .row mdui-dropdown { display: block; }
 
 #types-field { display: block; }
@@ -237,10 +236,10 @@ mdui-button[aria-expanded="true"] svg[slot="end-icon"], mdui-button-icon[aria-ex
 /* In a multiple-choice menu the check marks the selection; a fill on every checked row reads as a block. */
 #types-menu mdui-menu-item[selected] { background-color: transparent; }
 
-.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
-.actions #submit { min-width: 96px; margin-left: auto; }
-.switches { display: flex; gap: 24px; }
-.switch { display: inline-flex; align-items: center; gap: 12px; cursor: pointer; }
+.options { align-items: center; }
+.options > #submit { justify-self: end; min-width: 96px; }
+#city-buffer[disabled]::part(container) { border-color: rgba(var(--mdui-color-on-surface), 0.12); }
+.switch { display: flex; align-items: center; gap: 8px; min-height: 40px; white-space: nowrap; cursor: pointer; }
 
 /* MD3 docked date picker and time menu */
 .popover {
@@ -383,8 +382,7 @@ calendar-month::part(disallowed) { background: transparent; color: rgba(var(--md
 
 .meta { display: flex; gap: 16px; color: rgb(var(--mdui-color-on-surface-variant)); white-space: nowrap; }
 .meta span:empty { display: none; }
-/* Fares arrive after the result is shown; they extend into free space so nothing else moves. */
-#total-fare { order: -1; }
+#total-fare { font-weight: 500; }
 .fare { display: inline-flex; align-items: center; }
 /* The retry keeps its 40px target but takes no more height than the header text, and its label sits
    8px from the text before it. */
@@ -476,8 +474,8 @@ calendar-month::part(disallowed) { background: transparent; color: rgba(var(--md
 @media (max-width: 599px) {
   .row { gap: 12px; }
   .row mdui-dropdown svg[slot="end-icon"] { display: none; }
-  .actions #submit { width: 100%; }
-  .switches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; width: 100%; }
+  .summary .meta { grid-column: 1 / -1; justify-content: flex-start; flex-wrap: wrap; gap: 4px 12px; }
+  #total-fare { margin-left: auto; }
   .leg header .meta { flex-basis: 100%; flex-wrap: wrap; row-gap: 4px; margin-left: 0; padding-left: 40px; }
   .city-edit mdui-text-field { flex: 1; width: auto; }
   .city-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }

@@ -43,7 +43,6 @@ const toInput = $('to');
 const transfersSelect = $('transfers');
 const bufferInput = $('buffer');
 const strictInput = $('strict');
-const faresInput = $('fares');
 const cityInput = $('city');
 const cityBufferInput = $('city-buffer');
 const submitButton = $('submit');
@@ -100,7 +99,6 @@ if (params.has('to')) toInput.value = params.get('to');
 if (params.has('transfers')) transfersSelect.value = String(Math.min(8, Math.max(0, parseInt(params.get('transfers'), 10) || 0)));
 if (params.has('buffer')) bufferInput.value = params.get('buffer');
 strictInput.checked = params.get('strict') === '1';
-faresInput.checked = params.get('fares') === '1';
 if (params.has('cityTransfer')) {
   cityInput.checked = true;
   cityBufferInput.value = params.get('cityTransfer');
@@ -529,7 +527,6 @@ function queryParams(query) {
       return `${a}>${b}:${value === false ? 'x' : value}`;
     }).join(','));
   }
-  if (faresInput.checked) url.set('fares', '1');
   return url;
 }
 
@@ -615,7 +612,6 @@ typesMenu.addEventListener('change', () => {
 });
 
 function syncCity() {
-  cityBufferInput.hidden = !cityInput.checked;
   cityBufferInput.disabled = !cityInput.checked;
 }
 syncCity();
@@ -623,12 +619,6 @@ syncCity();
 cityInput.addEventListener('change', () => {
   syncCity();
   if (lastQuery && cityBufferInput.checkValidity()) run({...lastQuery, cityTransfer: cityInput.checked ? +cityBufferInput.value : null});
-});
-
-faresInput.addEventListener('change', () => {
-  if (!lastQuery) return;
-  writeUrl(lastQuery);
-  if (lastResult) render(lastQuery, lastResult);
 });
 
 function setPairs(pairs) {
@@ -710,8 +700,9 @@ function legItem(leg, i, base) {
   const viaBlock = via.length
     ? `<mdui-button variant="text" class="via-toggle" aria-expanded="false">经停 ${via.length} 站<svg slot="end-icon"><use href="#i-expand"/></svg></mdui-button><div hidden>${via.map(stop => viaRow(stop, base)).join('')}</div>`
     : '';
+  const fare = leg.unlisted ? '<span class="unlisted">12306 未收录</span>' : `<span class="fare" data-leg="${i}"></span>`;
   return `<li><mdui-card variant="outlined" class="leg">
-    <header>${icon('train')}<strong>${escapeHtml(codes)}</strong>${leg.unlisted ? '<span class="unlisted">12306 未收录</span>' : faresInput.checked ? `<span class="fare" data-leg="${i}"></span>` : ''}<span class="meta"><span>${duration(leg.arrival - leg.departure)}</span><span>${distance(leg.km)}</span></span></header>
+    <header>${icon('train')}<strong>${escapeHtml(codes)}</strong>${fare}<span class="meta"><span>${duration(leg.arrival - leg.departure)}</span><span>${distance(leg.km)}</span></span></header>
     ${stopRow(leg.departure, leg.stops[0], base)}${viaBlock}${stopRow(leg.arrival, leg.stops.at(-1), base)}
   </mdui-card></li>`;
 }
@@ -825,12 +816,12 @@ function render(query, result) {
       <strong>${clock(result.departure, base)} – ${clock(result.arrival, base)}</strong>
       <strong>${duration(result.journeyMinutes)}</strong>
       <span>${dateLabel(addDays(query.date, base), true)}</span>
-      <span class="meta"><span>${result.transfers ? `换乘 ${result.transfers} 次` : '直达'}</span><span>${distance(result.km)}</span>${faresInput.checked ? '<span id="total-fare"></span>' : ''}</span>
+      <span class="meta"><span>${result.transfers ? `换乘 ${result.transfers} 次` : '直达'}</span><span>${distance(result.km)}</span><span id="total-fare"></span></span>
     </mdui-card>
     <ol class="journey">${legs}</ol>
     <div class="result-foot">${status}${rejected ? `<span>已排除 ${rejected} 个停运班次</span>` : ''}${unlistedRejected ? `<span>已排除 ${unlistedRejected} 个 12306 未收录的车次</span>` : ''}${citySettings(query)}</div>`;
   bindSettings();
-  if (faresInput.checked) showFares(query, result);
+  showFares(query, result);
 }
 
 modeGroup.value = mode;
