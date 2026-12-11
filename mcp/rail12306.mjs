@@ -1,5 +1,6 @@
 // 12306 lookups shared by the tools: service calendars for verification and left tickets with fares.
-import {fetchLeftTickets} from '../lib/fares.mjs';
+import {fetchLeftTickets as fetchWebTickets} from '../lib/fares.mjs';
+import {fetchLeftTickets as fetchAppTickets} from './tickets.mjs';
 import {fetchServiceCalendar} from '../lib/service-calendar.mjs';
 import {addDays, today} from '../web/dates.mjs';
 
@@ -45,8 +46,27 @@ export async function leftTickets(from, to, date) {
   const key = `${from}-${to}-${date}`;
   const cached = tickets.get(key);
   if (cached && Date.now() - cached.at < TICKET_TTL) return cached.result;
-  const result = fetchLeftTickets(from, to, date);
+  const result = fetchTickets(from, to, date);
   tickets.set(key, {at: Date.now(), result});
   result.catch(() => tickets.delete(key));
   return result;
+}
+
+// A train not on sale yet has the status "8点15分起售", which `saleOpens` repeats. 12306 lists its seats at 0, and the
+// web query marks them as taking the waitlist, which they do not before the sale opens.
+const presale = train => !train.bookable && train.status.endsWith('起售')
+  ? {...train, saleOpens: train.status, seats: train.seats.map(({waitlist, ...seat}) => seat)}
+  : train;
+
+// tickets.mjs first; the web query, which retries on its own, when it fails. The failure goes to stderr, which MCP
+// clients keep in their logs, so a tickets.wasm that stops working shows there.
+async function fetchTickets(from, to, date) {
+  let trains;
+  try {
+    trains = await fetchAppTickets(from, to, date);
+  } catch (error) {
+    console.error(`Left tickets ${from}-${to} ${date} fall back to the web query: ${error.message}`);
+    trains = await fetchWebTickets(from, to, date);
+  }
+  return Object.fromEntries(Object.entries(trains).map(([code, train]) => [code, presale(train)]));
 }
