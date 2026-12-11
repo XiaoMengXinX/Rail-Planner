@@ -4,6 +4,8 @@ import {addDays,today} from '../web/dates.mjs';
 import {createNetwork,searchWindow} from '../web/router.mjs';
 import {planTrip} from '../mcp/planner.mjs';
 import {fetchCalendar,leftTickets} from '../mcp/rail12306.mjs';
+import {withTicketStops} from '../mcp/timetable.mjs';
+import {htmlParts} from '../mcp/format.mjs';
 
 // A row of the web query: [1] booking button, [3] code, [6]/[7] telecodes, [8]-[10] times, [11] on sale, [37] waitlist, [39] seats.
 const row=(code,button,onSale,seats,from='AAA',to='BBB')=>{
@@ -86,6 +88,25 @@ test('calendar refresh only renews the dates 12306 returned, and unlisted status
   assert.deepEqual((await fetchCalendar('G43','20261213')).days,{'20261213':'1','20261214':'0'});
   assert.equal((await fetchCalendar('G44','20261213')).days['20261213'],'1');
   assert.equal(calls,5);
+});
+
+test('ticket cards mark the station visits that match the ticket times on a loop',async()=>{
+  const stations=[['合肥'],['蚌埠南'],['淮南南']];
+  const network=createNetwork({stations,rules:[[1,1]],trains:[{
+    id:1,n:'C3171/C3174',c:['C3171','C3174'],f:20261212,t:20261212,r:0,
+    s:[[0,1300,1300,0,'',0],[1,1360,1362,80,'',0],[0,1420,1422,160,'',0],
+      [1,1470,1472,240,'',1],[2,1490,1492,280,'',1],[0,1520,-1,320,'',1]],
+  }]});
+  const timetable={byName:new Map(stations.map(([name],i)=>[name,i])),name:i=>stations[i][0],exclusive:fn=>fn(network)};
+  const result=await withTicketStops(timetable,{date:'2026-12-13',from:'蚌埠南',to:'合肥',trains:[
+    {train:'C3174',departure:'00:32',arrival:'01:20',duration:'00:48',seats:[]},
+  ]});
+  assert.deepEqual([result.trains[0].boardIndex,result.trains[0].alightIndex],[3,5]);
+  const {body}=htmlParts('tickets',result);
+  assert.match(body,/class="stop off"><span class="mark"><\/span><b>合肥<\/b>/);
+  assert.match(body,/class="stop end down"><span class="mark"><\/span><b>蚌埠南<\/b>/);
+  assert.match(body,/class="stop ride up down"><span class="mark"><\/span><b>淮南南<\/b>/);
+  assert.match(body,/class="stop end up"><span class="mark"><\/span><b>合肥<\/b>/);
 });
 
 test('planning with verification enabled and tickets disabled only requests the calendar',async t=>{

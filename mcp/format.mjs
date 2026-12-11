@@ -339,8 +339,8 @@ function planHtml(plan) {
 // stops ridden through in full tone and the others muted.
 function ticketStops(train, {from, to}) {
   if (!train.stops) return '<p class="notes">离线时刻表里没有这趟车的经停站</p>';
-  const board = train.stops.findIndex(stop => stop.station === from);
-  const alight = train.stops.findIndex(stop => stop.station === to);
+  const board = train.boardIndex ?? train.stops.findIndex(stop => stop.station === from);
+  const alight = train.alightIndex ?? train.stops.findIndex((stop, i) => i > board && stop.station === to);
   const cell = value => value ? escapeHtml(value) : '----';
   const items = train.stops.map((stop, i) => {
     const kind = i === board || i === alight ? 'end' : i > board && i < alight ? 'ride' : 'off';

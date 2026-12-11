@@ -3,7 +3,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {convert, rollingStockLookup, routeLookup, unzip} from '../lib/lltskb-db.mjs';
 import {RELEASE_URL} from '../lib/release.mjs';
-import {createNetwork} from '../web/router.mjs';
+import {formatTime, parseTime} from '../web/dates.mjs';
+import {createNetwork, dateDay, operates} from '../web/router.mjs';
 import {wasmRouter} from '../web/router-wasm.mjs';
 import {CACHE_DIR} from './cache.mjs';
 import {linesByStop, mergeSections, transferPairs} from './geogv.mjs';
@@ -46,6 +47,48 @@ async function readPackage(recheck = false) {
 }
 
 export const readTimetable = async () => convert(await unzip((await readPackage()).bytes));
+
+const DAY = 1440;
+export const dayClock = minute => `${formatTime(minute % DAY)}${minute >= DAY ? `(+${Math.floor(minute / DAY)})` : ''}`;
+
+// The ticket date is the boarding date. On a loop the same station can have several stop indices.
+export function withTicketStops(timetable, result) {
+  const day = dateDay(result.date);
+  const [from, to] = [timetable.byName.get(result.from), timetable.byName.get(result.to)];
+  return timetable.exclusive(network => {
+    network.serviceCalendars = new Map();
+    const recordsByCode = new Map(result.trains.map(train => [train.train, []]));
+    for (const record of network.trains) {
+      for (const code of record.c) recordsByCode.get(code)?.push(record);
+    }
+    return {...result, trains: result.trains.map(train => {
+      const departure = parseTime(train.departure), arrival = parseTime(train.arrival);
+      const candidates = [];
+      for (const record of recordsByCode.get(train.train)) {
+        const stops = record.s;
+        for (const [board, [station, , depart]] of stops.entries()) {
+          if (station !== from || depart < 0) continue;
+          const running = operates(network, record, day - Math.floor(depart / DAY));
+          for (let alight = board + 1; alight < stops.length; alight++) {
+            const [target, arrive] = stops[alight];
+            if (target !== to) continue;
+            const timesMatch = depart % DAY === departure && arrive % DAY === arrival;
+            const durationMatches = formatTime(arrive - depart) === train.duration;
+            candidates.push({record, board, alight, running, timesMatch, durationMatches});
+          }
+        }
+      }
+      const compare = (a, b) => b.timesMatch - a.timesMatch || b.running - a.running || b.durationMatches - a.durationMatches;
+      const [match, next] = candidates.sort(compare);
+      if (!match || (next?.record === match.record && compare(match, next) === 0)) return train;
+      const {record, board, alight} = match;
+      return {...train, boardIndex: board, alightIndex: alight, stops: record.s.map(([station, arrive, depart], i) => ({
+        station: timetable.name(station), arrive: i ? dayClock(arrive) : null, depart: depart >= 0 ? dayClock(depart) : null,
+        ...(i && depart >= 0 && {stayMinutes: depart - arrive}),
+      }))};
+    })};
+  });
+}
 
 async function build({bytes, version: release}) {
   const wasm = fs.readFile(new URL('../web/router.wasm', import.meta.url));

@@ -3,13 +3,13 @@ import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js';
 import {z} from 'zod';
 import {TRAIN_TYPES, dateDay, operates} from '../web/router.mjs';
-import {addDays, daysBetween, formatTime, parseTime, today, weekday} from '../web/dates.mjs';
+import {addDays, daysBetween, parseTime, today, weekday} from '../web/dates.mjs';
 import {VIEW_MIME_TYPE, VIEW_URI, buildView} from './app-view.mjs';
 import {renderers} from './format.mjs';
 import {findLine, stationSummary} from './geogv.mjs';
 import {SEAT_CHANGE_STOPS, planTrip} from './planner.mjs';
 import {checkQueryDate, fetchCalendar, leftTickets} from './rail12306.mjs';
-import {timetable} from './timetable.mjs';
+import {dayClock, timetable, withTicketStops} from './timetable.mjs';
 import {VIA_CANDIDATES} from './via.mjs';
 
 const DAY = 1440;
@@ -195,8 +195,6 @@ tool('plan_trip',
     });
   }, 'plan');
 
-const dayClock = minute => `${formatTime(minute % DAY)}${minute >= DAY ? `(+${Math.floor(minute / DAY)})` : ''}`;
-
 tool('train_schedule', '车次时刻表：经停站、到开时刻、里程、参考站台和途经线路（取自路路通列车径路；没有径路时按中国铁路地图确定，inferred 表示按接轨关系推断）。给出始发日期时同时核验当天是否开行。',
   {
     train: trainCode,
@@ -255,33 +253,10 @@ tool('show_results', '展示 plan_trip、query_tickets 的结果。支持 MCP Ap
     const t = await timetable();
     const results = await Promise.all(ids.map(async (id, index) => {
       const {kind, result} = kept.get(id);
-      return {resultId: id, ...(labels && {label: labels[index]}), kind, result: kind === 'tickets' ? await withStops(t, result) : result};
+      return {resultId: id, ...(labels && {label: labels[index]}), kind, result: kind === 'tickets' ? await withTicketStops(t, result) : result};
     }));
     return {...(title && {title}), results};
   }, 'results');
-
-// Each train of a query_tickets result with its stops from the offline timetable, which the card unfolds like the
-// 12306 list. Of several records of one code, the one running on the date by the offline rules. Only the shown
-// results carry them, so the searches before an answer stay short.
-function withStops(t, result) {
-  const day = dateDay(result.date);
-  return t.exclusive(network => {
-    network.serviceCalendars = new Map();
-    return {...result, trains: result.trains.map(train => {
-      const records = network.trains.flatMap(record => {
-        if (!record.c.includes(train.train)) return [];
-        const names = record.s.map(([station]) => t.name(station));
-        const board = names.indexOf(result.from);
-        return board >= 0 && names.indexOf(result.to) > board ? [{record, originDay: day - Math.floor(record.s[board][2] / DAY)}] : [];
-      });
-      const {record} = records.find(({record, originDay}) => operates(network, record, originDay)) ?? records[0] ?? {};
-      return record ? {...train, stops: record.s.map(([station, arrival, departure], i) => ({
-        station: t.name(station), arrive: i ? dayClock(arrival) : null, depart: departure >= 0 ? dayClock(departure) : null,
-        ...(i && departure >= 0 && {stayMinutes: departure - arrival}),
-      }))} : train;
-    })};
-  });
-}
 
 tool('query_tickets', '查询 12306 两站之间某天的余票和各席别票价，只返回在这两个站上下车的车次。',
   {
