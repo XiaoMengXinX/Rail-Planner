@@ -14,6 +14,16 @@ rail-planner MCP 是为 AI 助手提供国铁出行规划能力的 MCP 服务，
 
 [llms-install.md](llms-install.md) 写明了检查环境、注册 MCP、安装 skill 和验证的步骤，覆盖 Claude Code、Claude Desktop、Cursor、VS Code、Codex、Pi 和 ZCode。手动安装见下文[安装](#安装)一节。
 
+## 使用用例
+
+| 可以这样问 AI | 规划参数 |
+| --- | --- |
+| 明天14:00从深圳北站出发，尽早到珠海机场站。优先高铁和城际，帮我看各程余票、票价和换乘时间。 | `leaveAfter: "14:00"`，`rank: "arrival"`，`lines: ["高铁", "城际"]` |
+| 明天17:00后从北京去成都，出发时间可以灵活，只要后天16:00前到，帮我找用时最短的方案。 | `leaveAfter: "17:00"`，`rank: "duration"`，将后天16:00换算为 `arriveBy` |
+| 明天09:00后从西安东到上海虹桥，经过武西高速和郑渝高速，换乘次数不限，要最早到达的方案。 | `leaveAfter: "09:00"`，`rank: "arrival"`，`via: ["武西高速", "郑渝高速"]`，`maxTransfers: null` |
+
+AI先用 `now` 确定出行日期，再调用 `plan_trip`，最后用 `show_results` 展示选中的方案。
+
 ## 工具
 
 | 工具 | 作用 |
