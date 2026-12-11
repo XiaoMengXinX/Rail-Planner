@@ -1,6 +1,6 @@
 // Vector tiles of cnrail.geogv.org shared by the tile scanners: the tile source named by the map style, a cache
 // keyed by that source, and Web Mercator tile positions.
-import {createHash} from 'node:crypto';
+import {createHash, randomUUID} from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -55,8 +55,16 @@ export async function openTiles() {
   const tileCache = path.join(CACHE_DIR, 'geogv-tiles', version);
   await fs.mkdir(tileCache, {recursive: true});
   const stats = {downloads: 0, cacheHits: 0};
-  async function readTile(zoom, x, y) {
+  const pending = new Map();
+  function readTile(zoom, x, y) {
     const file = path.join(tileCache, `${zoom}-${x}-${y}.pbf`);
+    if (!pending.has(file)) {
+      pending.set(file, loadTile(file, zoom, x, y).finally(() => pending.delete(file)));
+    }
+    return pending.get(file);
+  }
+
+  async function loadTile(file, zoom, x, y) {
     let bytes;
     try {
       bytes = await fs.readFile(file);
@@ -66,9 +74,14 @@ export async function openTiles() {
       const url = tileJSON.tiles[0].replace('{z}', zoom).replace('{x}', x).replace('{y}', y);
       const response = await request(url);
       bytes = response.status === 404 ? Buffer.alloc(0) : Buffer.from(await response.arrayBuffer());
-      const temporary = `${file}.${process.pid}.tmp`;
-      await fs.writeFile(temporary, bytes);
-      await fs.rename(temporary, file);
+      const temporary = `${file}.${randomUUID()}.tmp`;
+      try {
+        await fs.writeFile(temporary, bytes);
+        await fs.rename(temporary, file);
+      } catch (error) {
+        await fs.rm(temporary, {force: true});
+        throw error;
+      }
       stats.downloads++;
     }
     return bytes.length ? new VectorTile(new PbfReader(bytes)).layers : {};
