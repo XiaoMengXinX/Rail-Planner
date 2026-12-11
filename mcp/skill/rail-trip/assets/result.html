@@ -50,9 +50,9 @@
     .result-part + .result-part { margin-top: 24px; }
     .result-part > h2 { margin-bottom: 8px; }
     h1 { font-size: 22px; line-height: 28px; font-weight: 600; }
-    time, td { font-variant-numeric: tabular-nums; }
+    time { font-variant-numeric: tabular-nums; }
     sup { margin-left: 1px; font-size: 12px; line-height: 0; color: var(--muted); }
-    .notes { color: var(--muted); font-size: 14px; }
+    .notes { margin: 0; padding: 0 0 0 20px; color: var(--muted); font-size: 14px; }
 
     main:has(.plan-results) { gap: 2px; padding: 12px; }
     main:has(.plan-results) h1 { font-size: 16px; line-height: 24px; overflow-wrap: anywhere; }
@@ -94,8 +94,8 @@
     .trip > summary:hover, .trip[open] > summary { background: var(--wash); }
     .trip > summary:focus-visible, .outside-trips > summary:focus-visible { outline: 2px solid var(--fast); outline-offset: -2px; }
     .trip time { font-weight: 600; white-space: nowrap; }
-    .trip-arrow, .trip-stations { color: var(--muted); }
-    .trip-stations { display: block; font-size: 12px; overflow-wrap: anywhere; }
+    .trip-arrow, .trip-stations, .trip-note { color: var(--muted); }
+    .trip-stations, .trip-note { display: block; font-size: 12px; overflow-wrap: anywhere; }
     .trip-stations time { font-weight: inherit; }
     .trip-stations span { white-space: nowrap; }
     .trip-fare { overflow-wrap: anywhere; }
@@ -103,15 +103,9 @@
     details[open] > summary > .chevron { transform: rotate(135deg); }
     .trip-detail { display: grid; gap: 8px; padding: 8px 12px 10px 24px; border-top: .5px solid var(--line); }
     .trip-detail .link > div { padding: 2px 0 5px; }
-    .trip-detail .notes, .plan-results > .notes { padding: 0 0 0 20px; }
     .outside-trips > summary { display: flex; align-items: center; gap: 8px; width: fit-content; padding: 4px 8px; color: var(--fast-text); font-size: 12px; }
 
-    .option { background: var(--surface); border: .5px solid var(--line); border-radius: 16px; overflow: hidden; }
-    .detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 4px 20px 20px; }
-    .detail:first-child { padding-top: 20px; }
-
     .axis { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: max-content 12px 1fr; column-gap: 12px; }
-    .axis.untimed { grid-template-columns: 0 12px 1fr; column-gap: 8px; }
     .axis li { display: contents; }
     .node time { text-align: right; font-weight: 600; line-height: 24px; }
     .node b { font-weight: 600; line-height: 24px; }
@@ -133,20 +127,7 @@
     .seat.none { background: var(--wash); color: var(--muted); }
     .seat.wait { background: var(--fast-wash); color: var(--fast-text); }
 
-    .table-wrap { min-width: 0; overflow-x: auto; border: .5px solid var(--line); border-radius: 12px; background: var(--surface); }
-    .table-wrap:focus-visible { outline: 2px solid var(--fast); outline-offset: 2px; }
-    table { width: 100%; border-collapse: collapse; font-size: 14px; }
-    caption { padding: 10px 12px 6px; text-align: left; color: var(--muted); font-size: 12px; }
-    th, td { padding: 8px 12px; text-align: left; vertical-align: top; white-space: nowrap; }
-    td:nth-child(5):not(:last-child), td:last-child { white-space: normal; min-width: 7em; }
-    th { color: var(--muted); font-weight: 500; white-space: nowrap; background: var(--wash); }
-    tbody tr + tr td { border-top: .5px solid var(--line); }
-    .notes { margin: 0; padding: 0 20px 16px 36px; }
-    main > .notes { padding: 0 0 0 20px; }
 
-    @media (max-width: 760px) {
-      .detail { padding: 4px 16px 16px; }
-    }
     @media (max-width: 420px) {
       main:has(.plan-results) { padding: 8px; }
       .trip-grid { grid-template-columns: 8px minmax(88px, 1fr) minmax(60px, .55fr) minmax(30px, .4fr) minmax(46px, .65fr); gap: 4px; padding-inline: 6px; font-size: 12px; }

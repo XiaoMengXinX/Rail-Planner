@@ -7,13 +7,15 @@ const left = value => value === '有' ? '有票' : `剩${value}张`;
 
 // Seats on sale from the cheapest up, then the classes taking the waitlist, then the other sold-out classes in one
 // phrase.
+const byPrice = list => [...list].sort((a, b) => a.price - b.price);
 function seatGroups(seats) {
-  const byPrice = list => list.sort((a, b) => a.price - b.price);
   const onSale = byPrice(seats.filter(seat => seat.left !== 0)), waitlist = byPrice(seats.filter(seat => seat.waitlist));
   const soldOut = seats.filter(seat => seat.left === 0 && !seat.waitlist).map(seat => seat.seat);
   return {onSale, waitlist, soldOut: onSale.length || waitlist.length ? soldOut : []};
 }
-function seatList(seats) {
+// A train not on sale yet shows when the sale opens and the fares.
+function seatList(seats, saleOpens) {
+  if (saleOpens) return seats.length ? `${saleOpens}：${byPrice(seats).map(seat => `${seat.seat} ${price(seat.price)}`).join('，')}` : saleOpens;
   if (!seats.length) return '无票价信息';
   const {onSale, waitlist, soldOut} = seatGroups(seats);
   if (!onSale.length && !waitlist.length) return '全部无票';
@@ -23,7 +25,7 @@ function seatList(seats) {
 }
 // A seat change only takes the classes with seats left on each part.
 const onSale = seats => seats.filter(seat => seat.left !== 0);
-const tickets = leg => leg.ticketError ? leg.ticketError : leg.seats ? seatList(leg.seats) : '';
+const tickets = leg => leg.ticketError ? leg.ticketError : leg.seats ? seatList(leg.seats, leg.saleOpens) : '';
 // Consecutive sections on one line read as that line once; it is marked 推断 only when no section of it is known.
 function lineNames(leg) {
   const runs = [];
@@ -45,13 +47,24 @@ const optionLabel = (option, index) => option.inScope === false ? `范围外方�
 const optionTitle = (option, index) => `${optionLabel(option, index)}：${option.leaveAt ?? option.depart} 出发，${option.reachAt ?? option.arrive} 到达`;
 const tripDuration = option => duration(option.rideMinutes + (option.accessMinutes ?? 0) + (option.egressMinutes ?? 0));
 const transferCount = option => option.transfers ? `换乘${option.transfers}次` : '直达';
-const tripFare = option => option.fare === undefined ? '未查余票' : option.fare === null ? '有区段无票或未查到票价'
-  : `${price(option.fare)}起${option.waitlist ? '（候补）' : ''}`;
+// What the lowest fare comes with: legs only on the waitlist, as cheapestFare in planner.mjs prices them, or not on
+// sale yet, whose sale times the legs show. 候补 and 未开售 when every leg is so, 部分… when some are.
+function fareTerms(option) {
+  const waitlistOnly = leg => leg.seats && !leg.saleOpens && !leg.seatChange
+    && !leg.seats.some(seat => seat.left !== 0) && leg.seats.some(seat => seat.waitlist);
+  const term = (count, word) => !count ? [] : [count === option.legs.length ? word : `部分${word}`];
+  return [...term(option.legs.filter(waitlistOnly).length, '候补'), ...term(option.legs.filter(leg => leg.saleOpens).length, '未开售')];
+}
+const fareTotal = option => option.fare === undefined ? '未查余票' : option.fare === null ? '有区段无票或未查到票价' : `${price(option.fare)}起`;
+const tripFare = option => {
+  const terms = option.fare == null ? [] : fareTerms(option);
+  return `${fareTotal(option)}${terms.length ? `（${terms.join('，')}）` : ''}`;
+};
 
 function optionFacts(option) {
   const facts = [`${option.from} → ${option.to}`, `乘车${duration(option.rideMinutes)}`,
     option.transfers ? `换乘${option.transfers}次` : '直达'];
-  if (option.fare != null) facts.push(`票价${price(option.fare)}起${option.waitlist ? '（候补）' : ''}`);
+  if (option.fare != null) facts.push(`票价${tripFare(option)}`);
   else if (option.fare === null) facts.push('有区段无票或未查到票价');
   const lines = [facts.join('，')];
   if (option.accessMinutes) lines.push(`从出发地约${option.accessMinutes}分钟到${option.from}站，${option.depart} 开车`);
@@ -144,6 +157,7 @@ function planSummary(plan) {
 function planMarkdown(plan) {
   const parts = [`## ${planTitle(plan)}`];
   if (plan.scope) parts.push(`线路范围：${plan.scope.join('、')}`);
+  if (plan.via) parts.push(`途经线路：${plan.via}`);
   const {listed, outside} = planSummary(plan);
   if (listed.length) parts.push(table(...comparison(plan, listed)), ...outside);
   for (const [option, index] of listed) {
@@ -156,6 +170,7 @@ function planMarkdown(plan) {
 function planText(plan) {
   const lines = [planTitle(plan)];
   if (plan.scope) lines.push(`线路范围：${plan.scope.join('、')}`);
+  if (plan.via) lines.push(`途经线路：${plan.via}`);
   const {listed, outside} = planSummary(plan);
   for (const [option, index] of listed) {
     lines.push('', optionTitle(option, index), ...optionFacts(option));
@@ -180,13 +195,13 @@ const ticketsTitle = result => `${result.date} ${result.from} → ${result.to}`;
 function ticketsMarkdown(result) {
   return [`## ${ticketsTitle(result)}`, result.trains.length
     ? table(['车次', '出发', '到达', '历时', '票价余票'], result.trains.map(train =>
-      [train.train, train.departure, train.arrival, train.duration, seatList(train.seats) || train.status]))
+      [train.train, train.departure, train.arrival, train.duration, seatList(train.seats, train.saleOpens)]))
     : '没有车次'].join('\n\n');
 }
 
 function ticketsText(result) {
   return [ticketsTitle(result), ...(result.trains.length ? result.trains.map(train =>
-    `${train.train} ${train.departure}-${train.arrival}（${train.duration}）${seatList(train.seats) || train.status}`) : ['没有车次'])].join('\n');
+    `${train.train} ${train.departure}-${train.arrival}（${train.duration}）${seatList(train.seats, train.saleOpens)}`) : ['没有车次'])].join('\n');
 }
 
 const scheduleTitle = record => `${record.codes.join('/')} ${record.stops[0].station} → ${record.stops.at(-1).station}`
@@ -202,31 +217,7 @@ function scheduleText(result) {
     `${stop.station} ${stop.arrive ?? '始发'}/${stop.depart ?? '终到'}${stop.km != null ? ` ${stop.km}km` : ''}`)].join('\n')).join('\n\n');
 }
 
-const routeTitle = result => `${result.date} ${result.train} 12306地图径路`;
-const routeLines = ({lineCandidates}) => lineCandidates.join(' / ') || '线路待确认';
-const switchPlace = ({from, to, via}) => from === to ? from : `${from} → ${to}${via ? `（途经${via}）` : ''}`;
-const switchLines = ({fromLine, toLine, connector}) =>
-  [fromLine, connector, toLine].filter(Boolean).join('→');
-
-function routeMarkdown(result) {
-  return [`## ${routeTitle(result)}`, ...routeTables(result).map(([title, columns, rows]) => `### ${title}\n\n${table(columns, rows)}`)].join('\n\n');
-}
-
-function routeTables(result) {
-  const changes = result.lineChanges ?? [];
-  const tables = [['径路区段', ['径路起点', '径路终点', 'cnrail线路候选', '里程', '设计速度'],
-    result.segments.map(section => [section.from, section.to, routeLines(section), distance(section.km), section.designSpeed ?? '—'])]];
-  if (changes.length) tables.push(['换线', ['换线位置或区段', '线路顺序'], changes.map(change => [switchPlace(change), switchLines(change)])]);
-  return tables;
-}
-
-function routeText(result) {
-  return [routeTitle(result), ...result.segments.map(section =>
-    `${section.from} → ${section.to}（cnrail：${routeLines(section)}）`),
-    ...(result.lineChanges ?? []).map(change => `${switchPlace(change)}换线：${switchLines(change)}`)].join('\n');
-}
-
-// Several plan_trip, train_route or query_tickets results shown together, such as the legs of a trip planned in
+// Several plan_trip or query_tickets results shown together, such as the legs of a trip planned in
 // parts. The title heads two or more results; a single result keeps its own heading.
 const resultsRenderer = format => ({title, results}) => [
   ...(title && results.length > 1 ? [format === 'markdown' ? `# ${title}` : title] : []),
@@ -238,22 +229,15 @@ export const renderers = {
   plan: {markdown: planMarkdown, text: planText},
   tickets: {markdown: ticketsMarkdown, text: ticketsText},
   schedule: {markdown: scheduleMarkdown, text: scheduleText},
-  route: {markdown: routeMarkdown, text: routeText},
 };
 
 const escapeHtml = value => String(value).replace(/[&<>"']/g, character => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[character]);
-
-function htmlTable(columns, rows, title) {
-  const headers = columns.map(column => `<th scope="col">${escapeHtml(column)}</th>`).join('');
-  const body = rows.map(row => `<tr>${row.map(cell => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`).join('\n');
-  return `<div class="table-wrap" tabindex="0"><table><caption>${escapeHtml(title)}</caption><thead><tr>${headers}</tr></thead><tbody>${body}</tbody></table></div>`;
-}
 
 const htmlNotes = notes => notes?.length ? `<ul class="notes">${notes.map(note => `<li>${escapeHtml(note)}</li>`).join('')}</ul>` : '';
 
 // "HH:MM(+N)" as a time with the following-day count in superscript, as the web planner shows it.
 function clockHtml(clock) {
-  const [, time, days] = /^(\d{2}:\d{2})(?:\(\+(\d+)\))?$/.exec(clock ?? '') ?? [, clock ?? ''];
+  const [, time, days] = /^(\d{2}:\d{2})(?:\(\+(\d+)\))?$/.exec(clock) ?? [, clock];
   return `<time>${escapeHtml(time)}${days ? `<sup>+${days}</sup>` : ''}</time>`;
 }
 
@@ -267,6 +251,8 @@ const sub = text => text ? `<p class="sub">${escapeHtml(text)}</p>` : '';
 function seatChips(leg) {
   if (leg.ticketError) return sub(leg.ticketError);
   if (!leg.seats) return '';
+  if (leg.saleOpens) return `<p class="seats"><span class="seat wait">${escapeHtml(leg.saleOpens)}</span>${byPrice(leg.seats)
+    .map(seat => `<span class="seat none">${escapeHtml(seat.seat)} ${price(seat.price)}</span>`).join('')}</p>`;
   if (!leg.seats.length) return sub('无票价信息');
   const chips = seats => {
     const {onSale, waitlist, soldOut} = seatGroups(seats);
@@ -314,14 +300,14 @@ function tripStations(option) {
 }
 
 function tripRow(option) {
-  const stations = tripStations(option);
+  const stations = tripStations(option), terms = option.fare == null ? [] : fareTerms(option);
   return `<details class="trip" name="rail-trip">
   <summary class="trip-grid">
     <span class="chevron" aria-hidden="true"></span>
     <span>${clockHtml(option.leaveAt ?? option.depart)} <span class="trip-arrow">→</span> ${clockHtml(option.reachAt ?? option.arrive)}${stations}</span>
     <span>${escapeHtml(tripDuration(option))}</span>
     <span>${option.transfers ? `${escapeHtml(option.transfers)}次` : '直达'}</span>
-    <span class="trip-fare">${escapeHtml(tripFare(option))}</span>
+    <span class="trip-fare">${escapeHtml(fareTotal(option))}${terms.length ? `<small class="trip-note">${escapeHtml(terms.join('，'))}</small>` : ''}</span>
   </summary>
   <div class="trip-detail">${axis(option)}${htmlNotes([...gainText(option.gains), ...optionNotes(option)])}</div>
 </details>`;
@@ -333,7 +319,8 @@ function planHtml(plan) {
   for (const option of plan.options) {
     (option.inScope === false ? outside : within).push(tripRow(option));
   }
-  const scope = plan.scope?.length ? `<span>${escapeHtml(plan.scope.join('、'))}</span>` : '';
+  const scope = plan.scope?.length ? `<span>${escapeHtml(plan.scope.join('、'))}</span>`
+    : plan.via ? `<span>途经${escapeHtml(plan.via)}</span>` : '';
   return `<div class="plan-results">
   <p class="plan-meta"><time datetime="${escapeHtml(plan.date)}">${escapeHtml(plan.date)}</time>${scope}</p>
   ${within.length ? `<div class="trip-list">
@@ -346,15 +333,6 @@ function planHtml(plan) {
   </details>` : ''}
   ${htmlNotes(plan.notes)}
 </div>`;
-}
-
-function routeHtml(result) {
-  const items = result.segments.flatMap((section, i) => [...(i ? [] : [node(null, section.from, 'fast')]),
-    link('fast', `<p><strong>${escapeHtml(routeLines(section))}</strong>${Number.isFinite(section.km) ? `<span>${section.km} km</span>` : ''}</p>`),
-    node(null, section.to, 'fast')]);
-  // The axis already lists every section; only the line changes get a table.
-  const changes = routeTables(result).slice(1).map(([label, columns, rows]) => htmlTable(columns, rows, label)).join('\n');
-  return `<article class="option"><div class="detail"><ol class="axis untimed">${items.join('')}</ol>${changes}</div></article>`;
 }
 
 // A ticket row unfolds into the train's stops as 12306 lists them: the boarding and alighting stations marked, the
@@ -390,7 +368,7 @@ function ticketsHtml(result) {
   </div>` : '<p class="notes">没有车次</p>'}</div>`;
 }
 
-// Title text and body HTML of a plan_trip, train_route or query_tickets result, or of several shown together.
+// Title text and body HTML of a plan_trip or query_tickets result, or of several shown together.
 export function htmlParts(kind, result) {
   if (kind === 'results') {
     const parts = result.results.map(({kind: partKind, result: part, label}) => {
@@ -405,8 +383,7 @@ export function htmlParts(kind, result) {
     const heading = planHeading(result);
     return {title: `${result.date} ${heading}`, heading, body: planHtml(result)};
   }
-  if (kind === 'tickets') return {title: ticketsTitle(result), body: ticketsHtml(result)};
-  return {title: routeTitle(result), body: routeHtml(result)};
+  return {title: ticketsTitle(result), body: ticketsHtml(result)};
 }
 
 export const fillTemplate = (template, {title, heading = title, body}) =>

@@ -1,11 +1,13 @@
 // Door-to-door trip planning over the rail-planner router: several candidate stations at each end, a set of
 // non-dominated options in a departure window, then fares, left tickets and line names for the best ones.
 import {expandResult} from '../web/router.mjs';
-import {searchVerified} from '../web/verified-search.mjs';
+import {installCalendar} from '../web/verified-search.mjs';
 import {addDays, formatTime} from '../web/dates.mjs';
 import {mapLimited} from './cache.mjs';
-import {linesAlong, onNamedLine, outsideSections} from './geogv.mjs';
-import {fetchCalendar, leftTickets} from './rail12306.mjs';
+import {onNamedLine, outsideSections} from './geogv.mjs';
+import {fetchCalendar, leftTickets, mergeCalendars} from './rail12306.mjs';
+import {ORDER, dominates, journeyKey, nonDominated} from './options.mjs';
+import {VIA_PAIR, viaOptions, viaTrains} from './via.mjs';
 
 const DAY = 1440;
 // Searches per requested option (at least three options' worth), shared by all station pairs. The earliest
@@ -39,7 +41,6 @@ async function frontier(query, {start, last, deadline}, budget, search, notes) {
       notes.add(`${error.message}，这一时段的方案未能列出，结果可能不全，可稍后重试`);
       continue;
     }
-    if (result.verification.rejected) notes.add('部分离线时刻表中的车次经 12306 核验当日停运，已排除');
     if (!result.found) continue;
     found.push(result);
     windows.push([result.departure + 1, until], [from, result.arrival]);
@@ -47,23 +48,25 @@ async function frontier(query, {start, last, deadline}, budget, search, notes) {
   return found;
 }
 
-const sectionsOf = leg => linesAlong(leg.stops.map(stop => stop.station), leg.stops.map(stop => stop.km), leg.stops[0].code);
-const outsideOf = (leg, scope) => outsideSections(leg.stops[0].code, sectionsOf(leg), scope);
+const sectionsOf = (timetable, leg) => timetable.sections(leg.trainIndex, leg.board, leg.alight);
+const outsideOf = (timetable, leg, scope) => outsideSections(leg.stops[0].code, sectionsOf(timetable, leg), scope);
 
-// What the tickets of a leg allow: 'seats' when a class has seats left, 'waitlist' when none has but one takes
-// the waitlist (候补), 'none' otherwise; null when 12306 gives no answer or no seat classes for the train.
+// What the tickets of a leg allow: 'presale' when the train is not on sale yet, 'seats' when a class has seats
+// left, 'waitlist' when none has but one takes the waitlist (候补), 'none' otherwise; null when 12306 gives no
+// answer or no seat classes for the train.
 const availability = tickets => tickets.error || !tickets.seats.length ? null
+  : tickets.saleOpens ? 'presale'
   : tickets.seats.some(seat => seat.left !== 0) ? 'seats'
     : tickets.seats.some(seat => seat.waitlist) ? 'waitlist' : 'none';
 
 // A seat change on board for a leg without seats: an intermediate stop, nearest the middle first, where the train
 // has seats left both up to it and on from it. Null when none of the stops tried has.
-async function seatChange(timetable, date, leg) {
+async function seatChange(timetable, request, leg) {
   const last = leg.stops.length - 1, middle = last / 2;
   const stops = leg.stops.map((stop, index) => index).slice(1, -1)
     .sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle)).slice(0, SEAT_CHANGE_STOPS);
   for (const index of stops) {
-    const parts = await Promise.all([sectionTickets(timetable, date, leg, 0, index), sectionTickets(timetable, date, leg, index, last)]);
+    const parts = await Promise.all([sectionTickets(timetable, request, leg, 0, index), sectionTickets(timetable, request, leg, index, last)]);
     if (parts.every(part => availability(part) === 'seats')) {
       return {at: leg.stops[index].station, parts: parts.map((part, i) => {
         const board = leg.stops[i ? index : 0], alight = leg.stops[i ? last : index];
@@ -75,60 +78,134 @@ async function seatChange(timetable, date, leg) {
   return null;
 }
 
-// A search for `collect` that keeps to the lines in `scope` and, when tickets are looked up, to legs that can be
-// booked: with seats left or, unless `requireTickets`, on the waitlist. With `seatChange`, a direct train
-// without seats also passes when a seat change on board finds seats. Trains with no section in scope are left
-// out from the start; a code with several timetable records only when none of them has. A train found with a leg
-// leaving the scope (outside) or sold out on its leg (soldOut) is excluded, the same way verified-search.mjs
-// excludes stopped trains, and the search runs again. The exclusion holds only between the same two stations with
-// the same transfer limit: from another candidate station, or ridden through without a change, the train may stay
-// in scope or have seats. Without `verify` the offline timetable rules alone decide whether a train runs.
-function planSearch(timetable, request, scope, state) {
+// An offline search for `collect` that keeps to the lines in `scope` and leaves out what `checks` has learnt from
+// 12306. Trains with no section in scope are left out from the start; a code with several timetable records only
+// when none of them has. A train found with a leg leaving the scope is left out the same way and the search runs
+// again. That exclusion holds only between the same two stations with the same transfer limit: from another
+// candidate station, or ridden through without a change, the train may stay in scope.
+function planSearch(timetable, scope, outsideByPair, checks) {
   const {network} = timetable;
   const inScope = new Set(), outsideAll = new Set();
   if (scope) {
-    for (const train of network.trains) {
-      const sections = linesAlong(train.s.map(stop => network.stations[stop[0]][0]),
-        train.d === false ? undefined : train.s.map(stop => stop[3]), train.c[0]);
+    for (const [index, train] of network.trains.entries()) {
+      const sections = timetable.sections(index);
       (outsideSections(train.c[0], sections, scope).length === sections.length ? outsideAll : inScope).add(train.c[0]);
     }
     for (const code of inScope) outsideAll.delete(code);
   }
-  const route = (query, {outside, soldOut}) => {
-    for (const code of [...outsideAll, ...outside, ...soldOut]) network.serviceCalendars.set(code, {code, excluded: true, days: {}});
-    return timetable.search(query);
-  };
-  const run = (query, excluded) => {
-    const search = next => route(next, excluded);
-    if (request.verify) return searchVerified(network, query, {fetchCalendar, search});
-    network.serviceCalendars = new Map();
-    const result = search(query);
-    return {...(result.found ? expandResult(network, result) : result), verification: {rejected: 0}};
-  };
   return async query => {
     const pair = `${query.from}-${query.to}-${query.maxTransfers}`;
-    const excluded = {outside: setOf(state.outside, pair), soldOut: setOf(state.soldOut, pair)};
-    while (excluded.outside.size + excluded.soldOut.size <= MAX_EXCLUDED) {
-      const result = await run(query, excluded);
-      if (!result.found) return result;
-      const outside = scope ? result.legs.filter(leg => outsideOf(leg, scope).length) : [];
-      for (const leg of outside) excluded.outside.add(leg.codes[0]);
-      if (outside.length) continue;
-      if (request.tickets) {
-        const accepted = request.requireTickets ? ['seats'] : ['seats', 'waitlist'];
-        const bookable = await Promise.all(result.legs.map(async leg => {
-          const state = availability(await sectionTickets(timetable, request.date, leg));
-          return state === null || accepted.includes(state)
-            || Boolean(request.seatChange && result.legs.length === 1 && await seatChange(timetable, request.date, leg));
-        }));
-        const soldOut = result.legs.filter((leg, i) => !bookable[i]);
-        for (const leg of soldOut) excluded.soldOut.add(leg.codes[0]);
-        if (soldOut.length) continue;
-      }
-      return result;
+    const outside = setOf(outsideByPair, pair);
+    while (outside.size <= MAX_EXCLUDED) {
+      checks.install(network, pair, [...outsideAll, ...outside]);
+      const found = timetable.search(query);
+      if (!found.found) return found;
+      const result = expandResult(network, found);
+      const leaving = scope ? result.legs.filter(leg => outsideOf(timetable, leg, scope).length) : [];
+      for (const leg of leaving) outside.add(leg.codes[0]);
+      if (!leaving.length) return result;
     }
-    throw new Error('被排除的车次过多（线路范围外或无票），请放宽条件后重试');
+    throw new Error('线路范围外的车次过多，请放宽条件后重试');
   };
+}
+
+// What 12306 says about options found offline, asked only of the options about to be shown. With `verify` every
+// train must run on its day by the 12306 calendar (a train 12306 does not list runs by the offline rules unless
+// `strict`), and with tickets every leg must be bookable. What it learns is installed on the network for the next
+// offline searches: calendars leave out the days a train does not run, a day 12306 cannot confirm counts as one it
+// does not run, and a sold-out train is left out of the searches named by the option's `pairs` (station pair and
+// transfer limit), where it was found.
+function checker(timetable, request, notes) {
+  const calendars = new Map(), ruledOut = new Map(), pending = new Map(), soldOut = new Map();
+  let stopped = 0, unlisted = 0;
+  const calendarOf = (code, date) => {
+    const key = `${code}_${date}`;
+    if (!pending.has(key)) pending.set(key, fetchCalendar(code, date));
+    return pending.get(key);
+  };
+  const learn = calendar => calendars.set(calendar.code, mergeCalendars(calendars.get(calendar.code), calendar));
+  // Days 12306 could not confirm, kept apart so no calendar learnt later restores them.
+  const ruleOut = (code, date) => ruledOut.set(code, {...ruledOut.get(code), [date]: '0'});
+  return {
+    install(network, pair, excluded = []) {
+      network.serviceCalendars = new Map();
+      for (const calendar of calendars.values()) installCalendar(network, calendar, request.strict);
+      for (const [code, days] of ruledOut) {
+        const installed = network.serviceCalendars.get(code);
+        if (!installed?.excluded) network.serviceCalendars.set(code, {code, days: {...installed?.days, ...days}});
+      }
+      for (const code of [...soldOut.get(pair) ?? [], ...excluded]) network.serviceCalendars.set(code, {code, excluded: true, days: {}});
+    },
+    // The option with each leg marked `unlisted` when 12306 does not list its train, or null when it fails.
+    async check(option, pairs) {
+      const unlistedCodes = new Set();
+      if (request.verify) {
+        for (const leg of option.result.legs) {
+          const code = leg.codes[0], date = addDays(request.date, leg.originDay).replaceAll('-', '');
+          let calendar;
+          try {
+            calendar = await calendarOf(code, date);
+          } catch (error) {
+            notes.add(`无法核验 ${code} 的开行状态（${error.message}），已改用其他方案`);
+            ruleOut(code, date);
+            return null;
+          }
+          learn(calendar);
+          if (calendar.unlisted) {
+            // The calendar learnt leaves the train out of the next searches under `strict` (installCalendar).
+            if (request.strict) {
+              unlisted++;
+              return null;
+            }
+            unlistedCodes.add(code);
+          } else if (calendar.days[date] == null) {
+            notes.add(`${code} 的始发日期不在 12306 开行日历范围内，已改用其他方案`);
+            ruleOut(code, date);
+            return null;
+          } else if (calendar.days[date] === '0') {
+            stopped++;
+            return null;
+          }
+        }
+      }
+      if (request.tickets) {
+        const sold = await unbookableLegs(timetable, request, option.result);
+        for (const leg of sold) for (const pair of pairs) setOf(soldOut, pair).add(leg.codes[0]);
+        if (sold.length) return null;
+      }
+      return {...option, result: {...option.result, legs: option.result.legs.map(leg => ({...leg, unlisted: unlistedCodes.has(leg.codes[0])}))}};
+    },
+    report() {
+      if (stopped) notes.add('部分离线时刻表中的车次经 12306 核验当日停运，已排除');
+      if (unlisted) notes.add('已按 strict 排除 12306 未收录的车次');
+      const sold = codesIn(soldOut).size;
+      if (sold) notes.add(`已排除 ${sold} 趟所乘区间${request.requireTickets ? '无票' : '无票且不能候补'}的车次`);
+    },
+  };
+}
+
+// Left tickets for one plan: each station pair and date is asked once, so a lookup that failed on both of
+// leftTickets' sources is not asked again by the checks, the seat changes or the options described.
+function ticketLookup() {
+  const asked = new Map();
+  return (from, to, date) => {
+    const key = `${from}-${to}-${date}`;
+    if (!asked.has(key)) asked.set(key, leftTickets(from, to, date));
+    return asked.get(key);
+  };
+}
+
+// The legs of an expanded result that cannot be booked: neither seats left nor, unless `requireTickets`, the
+// waitlist, and for a direct train with `seatChange` no seat change on board. Legs of trains not on sale yet and
+// legs 12306 gives no answer for pass.
+async function unbookableLegs(timetable, request, result) {
+  const accepted = request.requireTickets ? ['presale', 'seats'] : ['presale', 'seats', 'waitlist'];
+  const bookable = await Promise.all(result.legs.map(async leg => {
+    const state = availability(await sectionTickets(timetable, request, leg));
+    return state === null || accepted.includes(state)
+      || Boolean(request.seatChange && result.legs.length === 1 && await seatChange(timetable, request, leg));
+  }));
+  return result.legs.filter((leg, i) => !bookable[i]);
 }
 
 // Excluded train codes by station pair and transfer limit.
@@ -138,8 +215,6 @@ function setOf(map, pair) {
 }
 const codesIn = map => new Set([...map.values()].flatMap(codes => [...codes]));
 
-const dominates = (a, b) => a.leave >= b.leave && a.reach <= b.reach && a.result.transfers <= b.result.transfers
-  && (a.leave > b.leave || a.reach < b.reach || a.result.transfers < b.result.transfers);
 // What an option outside the lines offers over the options within them: it arrives earlier than all of those
 // leaving no earlier (or none leaves that late), leaves later than all of those arriving no later (or none arrives
 // that early), or changes less than those as quick.
@@ -152,14 +227,6 @@ function gainsOver(within, option) {
     ...(later.some(other => other.reach <= option.reach) && {fewerTransfers: true}),
   };
 }
-const journeyKey = option => option.result.legs.map(leg => `${leg.trainIndex}:${leg.board}:${leg.alight}:${leg.originDay}`).join();
-
-const nonDominated = options => options.filter(option => !options.some(other => dominates(other, option)));
-
-const ORDER = {
-  arrival: (a, b) => a.reach - b.reach || b.leave - a.leave || a.result.transfers - b.result.transfers,
-  duration: (a, b) => (a.reach - a.leave) - (b.reach - b.leave) || a.reach - b.reach || a.result.transfers - b.result.transfers,
-};
 
 // The frontier over every pair of candidate stations, with access and egress minutes added. The router weighs only
 // departure and arrival, so a direct train that a faster change leaving no earlier beats would never surface; with
@@ -168,7 +235,7 @@ const ORDER = {
 async function collect(timetable, request, search, notes) {
   const {leaveAfter, leaveBefore, arriveBefore, origins, destinations, limit} = request;
   const query = {date: request.date, minTransfer: request.minTransfer, mode: 'fastest',
-    types: request.types, cityTransfer: request.cityTransfer, cityPairs: request.cityPairs, strict: request.strict};
+    types: request.types, cityTransfer: request.cityTransfer, cityPairs: request.cityPairs};
   const pairs = origins.flatMap(origin => destinations.filter(destination => destination.id !== origin.id)
     .map(destination => [origin, destination]));
   const budget = Math.max(MIN_PAIR_SEARCHES, Math.ceil(Math.max(limit, 3) * SEARCHES_PER_OPTION / pairs.length));
@@ -176,50 +243,33 @@ async function collect(timetable, request, search, notes) {
   for (const [origin, destination] of pairs) {
     const window = {start: leaveAfter + origin.minutes, last: Math.min(leaveBefore + origin.minutes, DAY - 1),
       deadline: arriveBefore - destination.minutes};
-    const add = results => {
+    // `pairs` names the searches an option came from, for checker to leave a sold-out train out of them. A direct
+    // train sold out from origin to destination is so in the direct search too, which may only run later.
+    const add = (results, maxTransfers) => {
       for (const result of results) {
         const option = {origin, destination, result, leave: result.departure - origin.minutes, reach: result.arrival + destination.minutes};
-        found.set(journeyKey(option), option);
+        const pairs = found.get(journeyKey(option))?.pairs ?? new Set();
+        for (const limit of new Set([maxTransfers, ...result.transfers ? [] : [0]])) pairs.add(`${origin.id}-${destination.id}-${limit}`);
+        found.set(journeyKey(option), {...option, pairs});
       }
     };
     const pair = {...query, from: origin.id, to: destination.id};
     const results = await frontier({...pair, maxTransfers: request.maxTransfers}, window, budget, search, notes);
-    add(results);
-    if (results.some(result => result.transfers)) add(await frontier({...pair, maxTransfers: 0}, window, budget, search, notes));
+    add(results, request.maxTransfers);
+    if (results.some(result => result.transfers)) add(await frontier({...pair, maxTransfers: 0}, window, budget, search, notes), 0);
   }
   return nonDominated([...found.values()]);
 }
 
-// `request` is validated by the tool: station ids, minutes relative to midnight of `date`, router options.
+// `input` is validated by the tool: station ids, minutes relative to midnight of `date`, router options.
 // With `scope`, options within those lines come first, followed by up to `alternatives` options outside them
-// that leave later, arrive earlier or change less than every option within.
-export async function planTrip(timetable, request) {
-  const {scope, rank, limit} = request;
+// that leave later, arrive earlier or change less than every option within. With `via`, every option rides that
+// line on some leg.
+export async function planTrip(timetable, input) {
+  const request = {...input, leftTickets: ticketLookup()};
   const notes = new Set();
   if (!request.verify) notes.add('未经 12306 开行日历核验，开行情况只按离线时刻表判断，停运车次可能混入');
-  // Sold-out trains are shared by both searches; lines outside the scope only matter to the scoped one.
-  const soldOut = new Map(), outside = new Map();
-  const [within, everything] = await timetable.exclusive(async () => [
-    scope ? await collect(timetable, request, planSearch(timetable, request, scope, {outside, soldOut}), notes) : [],
-    !scope || request.alternatives ? await collect(timetable, request, planSearch(timetable, request, null, {outside: new Map(), soldOut}), notes) : [],
-  ]);
-  // Options riding a line the request names come first.
-  const named = scope?.filter(item => item !== '城际' && item !== '高铁') ?? [];
-  const usesNamed = option => named.length > 0 && option.result.legs.some(leg => sectionsOf(leg).some(section => onNamedLine(section, named)));
-  const order = (a, b) => usesNamed(b) - usesNamed(a) || ORDER[rank](a, b);
-  let chosen;
-  if (scope) {
-    const inScope = new Set(within.map(journeyKey));
-    const better = everything.filter(option => !inScope.has(journeyKey(option)) && !within.some(other => dominates(other, option)));
-    chosen = [...within.sort(order).slice(0, limit).map(option => ({...option, inScope: true})),
-      ...better.sort(order).slice(0, request.alternatives).map(option => ({...option, inScope: false, gains: gainsOver(within, option)}))];
-    const left = codesIn(outside).size;
-    if (left) notes.add(`另有 ${left} 趟车次部分区段不在线路范围内，未计入范围内方案`);
-  } else {
-    chosen = everything.sort(order).slice(0, limit);
-  }
-  const sold = codesIn(soldOut).size;
-  if (sold) notes.add(`已排除 ${sold} 趟所乘区间${request.requireTickets ? '无票' : '无票且不能候补'}的车次`);
+  const chosen = request.via ? await viaChoice(timetable, request, notes) : await searchChoice(timetable, request, notes);
   const options = await mapLimited(chosen, 2, option => describe(timetable, request, option));
   const lastArrival = request.arriveBefore - 1;
   const window = {
@@ -234,21 +284,93 @@ export async function planTrip(timetable, request) {
     date: request.date,
     window,
     timetableVersion: timetable.version,
-    ...(scope && {scope}),
+    ...(request.scope && {scope: request.scope}),
+    ...(request.via && {via: request.via}),
     options,
     ...(notes.size && {notes: [...notes]}),
   };
 }
 
-// Sum of the cheapest seat in every leg: on sale, else on the seat change's parts, else on the waitlist (then
-// `waitlist` is set). Null when a leg has none of these or its tickets were not looked up.
+// Options from offline searches, within `scope` first, then up to `alternatives` better ones outside it, checked
+// against 12306 by `checks`. When some fail, what 12306 told is installed for the searches and they run again, so
+// 12306 is asked about the trains of the options shown and of those they replaced, not of every one searched. An
+// option that failed must not come back from the searches it failed for: if it does, what checks installed did not
+// take hold, and searching again would never end.
+async function searchChoice(timetable, request, notes) {
+  const {scope, rank, limit} = request;
+  const checks = checker(timetable, request, notes);
+  // Lines outside the scope only matter to the scoped search.
+  const outside = new Map();
+  const scoped = scope && planSearch(timetable, scope, outside, checks);
+  const unscoped = (!scope || request.alternatives) && planSearch(timetable, null, new Map(), checks);
+  const named = scope?.filter(item => item !== '城际' && item !== '高铁') ?? [];
+  // Options riding a line the request names come first.
+  const usesNamed = option => named.length > 0 && option.result.legs.some(leg => sectionsOf(timetable, leg).some(section => onNamedLine(section, named)));
+  const order = (a, b) => usesNamed(b) - usesNamed(a) || ORDER[rank](a, b);
+  const failed = new Map();
+  for (;;) {
+    const [within, everything] = await timetable.exclusive(async () => [
+      scoped ? await collect(timetable, request, scoped, notes) : [],
+      unscoped ? await collect(timetable, request, unscoped, notes) : [],
+    ]);
+    let chosen;
+    if (scope) {
+      const inScope = new Set(within.map(journeyKey));
+      const better = everything.filter(option => !inScope.has(journeyKey(option)) && !within.some(other => dominates(other, option)));
+      chosen = [...within.sort(order).slice(0, limit).map(option => ({...option, inScope: true})),
+        ...better.sort(order).slice(0, request.alternatives).map(option => ({...option, inScope: false, gains: gainsOver(within, option)}))];
+    } else {
+      chosen = everything.sort(order).slice(0, limit);
+    }
+    if (chosen.some(option => [...option.pairs].every(pair => failed.get(journeyKey(option))?.has(pair)))) {
+      throw new Error('12306 核验结果未能用于重新搜索，请稍后重试');
+    }
+    const checked = await Promise.all(chosen.map(option => checks.check(option, option.pairs)));
+    chosen.forEach((option, i) => {
+      if (!checked[i]) failed.set(journeyKey(option), new Set([...failed.get(journeyKey(option)) ?? [], ...option.pairs]));
+    });
+    if (checked.every(Boolean)) {
+      const left = codesIn(outside).size;
+      if (left) notes.add(`另有 ${left} 趟车次部分区段不在线路范围内，未计入范围内方案`);
+      checks.report();
+      return checked;
+    }
+  }
+}
+
+// Options riding `request.via`, composed offline by viaOptions from the best down and checked against 12306 by
+// `checks` until `limit` pass, each check's outcome passed back so a failed option's train is composed again.
+// Only composing uses the network; 12306 is asked outside Timetable.exclusive.
+async function viaChoice(timetable, request, notes) {
+  const trains = viaTrains(timetable, request);
+  const checks = checker(timetable, request, notes);
+  // The options plain searches find that happen to ride the line start the pool, so composing only adds to them.
+  const seeds = await timetable.exclusive(async () => (await collect(timetable, request, planSearch(timetable, null, new Map(), checks), notes))
+    .filter(option => option.result.legs.some(leg => sectionsOf(timetable, leg).some(section => onNamedLine(section, [request.via])))));
+  const options = viaOptions(timetable, request, trains, checks, notes, seeds);
+  const passed = [];
+  let step = await timetable.exclusive(() => options.next());
+  while (!step.done) {
+    const checked = await checks.check({...step.value, result: expandResult(timetable.network, step.value.result)}, [VIA_PAIR]);
+    if (checked) passed.push(checked);
+    if (passed.length === request.limit) break;
+    step = await timetable.exclusive(() => options.next(Boolean(checked)));
+  }
+  checks.report();
+  return passed;
+}
+
+// Sum of the cheapest seat in every leg: on sale or, on a train not on sale yet, listed, else on the seat change's
+// parts, else on the waitlist (then `waitlist` is set). Null when a leg has none of these or its tickets were not
+// looked up.
 function cheapestFare(legs) {
   let total = 0, waitlist = false;
   const cheapest = seats => Math.min(...seats.map(seat => seat.price));
   for (const leg of legs) {
     const seats = leg.seats ?? [];
     const onSale = seats.filter(seat => seat.left !== 0), waiting = seats.filter(seat => seat.waitlist);
-    if (onSale.length) total += cheapest(onSale);
+    if (leg.saleOpens && seats.length) total += cheapest(seats);
+    else if (onSale.length) total += cheapest(onSale);
     else if (leg.seatChange) total += leg.seatChange.parts.reduce((sum, part) => sum + cheapest(part.seats.filter(seat => seat.left !== 0)), 0);
     else if (waiting.length) {
       total += cheapest(waiting);
@@ -263,9 +385,9 @@ async function describe(timetable, request, {origin, destination, result, leave,
     const first = leg.stops[0], last = leg.stops.at(-1);
     const originDate = addDays(request.date, leg.originDay);
     const rollingStock = timetable.rollingStock([first.code, ...leg.codes.filter(code => code !== first.code)], originDate);
-    const tickets = request.tickets ? await sectionTickets(timetable, request.date, leg) : null;
+    const tickets = request.tickets ? await sectionTickets(timetable, request, leg) : null;
     const change = request.seatChange && result.legs.length === 1 && tickets && ['waitlist', 'none'].includes(availability(tickets))
-      ? await seatChange(timetable, request.date, leg) : null;
+      ? await seatChange(timetable, request, leg) : null;
     return {
       train: first.code,
       ...(leg.codes.length > 1 && {allCodes: leg.codes}),
@@ -275,10 +397,10 @@ async function describe(timetable, request, {origin, destination, result, leave,
       minutes: leg.arrival - leg.departure, km: leg.km,
       intermediateStops: leg.stops.length - 2,
       ...(first.platform && {platform: first.platform}),
-      lines: sectionsOf(leg)
+      lines: sectionsOf(timetable, leg)
         .map(({lines, ...section}) => ({line: lines.join('/'), ...section})),
       ...(leg.unlisted && {unlisted: true}),
-      ...(tickets?.error ? {ticketError: tickets.error} : tickets && {bookable: tickets.bookable, seats: tickets.seats}),
+      ...(tickets?.error ? {ticketError: tickets.error} : tickets && {bookable: tickets.bookable, ...(tickets.saleOpens && {saleOpens: tickets.saleOpens}), seats: tickets.seats}),
       ...(change && {seatChange: change}),
     };
   }));
@@ -287,7 +409,7 @@ async function describe(timetable, request, {origin, destination, result, leave,
     const at = before.stops.at(-1).station, next = leg.stops[0].station;
     return {at, ...(at !== next && {walkTo: next}), waitMinutes: leg.departure - before.arrival};
   });
-  const outside = inScope === false ? result.legs.flatMap(leg => outsideOf(leg, request.scope)
+  const outside = inScope === false ? result.legs.flatMap(leg => outsideOf(timetable, leg, request.scope)
     .map(section => ({train: leg.stops[0].code, line: section.lines.join('/'), from: section.from, to: section.to}))) : [];
   return {
     ...(inScope !== undefined && {inScope}),
@@ -307,13 +429,13 @@ async function describe(timetable, request, {origin, destination, result, leave,
 }
 
 // Tickets for the part of a leg from stop `start` to stop `end`, the whole leg by default.
-async function sectionTickets(timetable, date, leg, start = 0, end = leg.stops.length - 1) {
+async function sectionTickets(timetable, request, leg, start = 0, end = leg.stops.length - 1) {
   const board = leg.stops[start];
   const from = timetable.telecode(board.stationId), to = timetable.telecode(leg.stops[end].stationId);
   if (!from || !to) return {error: '车站缺少 12306 电报码，无法查询余票'};
   try {
     const departure = start ? board.departure : leg.departure;
-    const trains = await leftTickets(from, to, addDays(date, Math.floor(departure / DAY)));
+    const trains = await request.leftTickets(from, to, addDays(request.date, Math.floor(departure / DAY)));
     const match = trains[board.code] ?? leg.codes.map(other => trains[other]).find(Boolean);
     return match ?? {error: '12306 在该区间未返回此车次（可能不售此区间或已停售）'};
   } catch (error) {

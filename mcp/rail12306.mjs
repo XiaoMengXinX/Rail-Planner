@@ -11,6 +11,11 @@ const CALENDAR_RETRIES = [500, 1500];
 const calendars = new Map();
 const tickets = new Map();
 
+// What two calendars of one train fetched for different dates say together: each covers a range of days, and a
+// train with days listed in either is listed.
+export const mergeCalendars = (known, calendar) => !known ? calendar
+  : {...calendar, unlisted: Boolean(known.unlisted && calendar.unlisted), days: {...known.days, ...calendar.days}};
+
 // One calendar covers a range of days; a date outside it asks 12306 again (see verified-search.mjs).
 export async function fetchCalendar(code, date) {
   const known = calendars.get(code);
@@ -18,8 +23,8 @@ export async function fetchCalendar(code, date) {
   for (let attempt = 0; ; attempt++) {
     try {
       const calendar = await fetchServiceCalendar(code, date);
-      calendars.set(code, calendar);
-      return calendar;
+      calendars.set(code, mergeCalendars(calendars.get(code), calendar));
+      return calendars.get(code);
     } catch (error) {
       if (attempt === CALENDAR_RETRIES.length) throw error;
       await new Promise(resolve => setTimeout(resolve, CALENDAR_RETRIES[attempt]));

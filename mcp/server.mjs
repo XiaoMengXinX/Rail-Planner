@@ -6,11 +6,11 @@ import {TRAIN_TYPES, dateDay, operates} from '../web/router.mjs';
 import {addDays, daysBetween, formatTime, parseTime, today, weekday} from '../web/dates.mjs';
 import {VIEW_MIME_TYPE, VIEW_URI, buildView} from './app-view.mjs';
 import {renderers} from './format.mjs';
-import {findLine, linesAlong, stationSummary} from './geogv.mjs';
+import {findLine, stationSummary} from './geogv.mjs';
 import {SEAT_CHANGE_STOPS, planTrip} from './planner.mjs';
 import {checkQueryDate, fetchCalendar, leftTickets} from './rail12306.mjs';
 import {timetable} from './timetable.mjs';
-import {trainRoute} from './train-route.mjs';
+import {VIA_CANDIDATES} from './via.mjs';
 
 const DAY = 1440;
 const DEFAULT_ARRIVAL_DAYS = 5;
@@ -23,10 +23,10 @@ const RENUMBERING_RULES = '车次字头规则：2026-11-25 起普速旅客列车
   + 'C 为 200 km/h 及以下城际铁路（含部分原 D、S 字头城际），S 为 160 km/h 及以下市郊/市域列车。同一条线路前后车次字头可能不同，按出行日期选择字头。';
 
 const server = new McpServer({name: 'rail-planner', version: '0.1.0'}, {
-  instructions: '国铁出行规划。时刻表来自路路通离线数据，开行状态、余票和票价查询 12306，线路资料来自中国铁路地图（cnrail.geogv.org）。'
+  instructions: '国铁出行规划。时刻表来自路路通离线数据，开行状态、余票和票价查询 12306，列车途经线路来自路路通列车径路，线路资料来自中国铁路地图（cnrail.geogv.org）。'
     + '规划行程用 plan_trip；车站名不确定时先用 find_stations；需要了解线路走向、车站所在线路或可换乘车站时用 line_info、station_info。\n'
-    + '查询指定车次的途经节点、跨线径路或联络线时用 train_route。\n'
-    + 'plan_trip、train_route 和 query_tickets 的结果带 resultId。每次回答（包括追问和重新规划）查询完成后，都用 show_results 一次展示要给用户看的结果，不要自己手写行程表或车次表：'
+    + '查询指定车次的经停站、途经线路或联络线时用 train_schedule。\n'
+    + 'plan_trip 和 query_tickets 的结果带 resultId。每次回答（包括追问和重新规划）查询完成后，都用 show_results 一次展示要给用户看的结果，不要自己手写行程表或车次表：'
     + '支持 MCP Apps 的客户端显示一张结果卡片，其他客户端得到排好版的文本。\n'
     + RENUMBERING_RULES,
 });
@@ -41,8 +41,8 @@ server.registerResource('result-view', VIEW_URI, {title: '查询结果', mimeTyp
   async uri => ({contents: [{uri: uri.href, mimeType: VIEW_MIME_TYPE, text: buildView()}]}));
 const VIEWS = new Set(['results']);
 
-// plan_trip, train_route and query_tickets results by id, the oldest dropped beyond KEPT_RESULTS.
-const SHOWN = new Set(['plan', 'route', 'tickets']);
+// plan_trip and query_tickets results by id, the oldest dropped beyond KEPT_RESULTS.
+const SHOWN = new Set(['plan', 'tickets']);
 const KEPT_RESULTS = 50;
 const kept = new Map();
 let resultCount = 0;
@@ -138,9 +138,11 @@ tool('plan_trip',
     minTransferMinutes: z.number().int().min(0).max(720).default(15).describe('同站换乘最少分钟数'),
     lines: z.array(z.string().min(1)).optional().describe('优先乘坐的线路范围，每一程的每个区段都要落在其中一项内：'
       + '“城际”指名为“…城际”的线路；“高铁”指高速铁路线（按线路类型，不是车型；用户只说坐高铁时用 trainTypes）；也可写具体线路名，如“珠机城际”“广深港高速”。'
-      + '中国铁路地图未收录线路的区段，C、S 字头车次算城际，G、T 字头车次算高铁，只写线路名时视为在范围内，都会在结果中标为“未收录线路”。'
+      + '联络线跟随两头连接的线路判断；“未收录线路”和中国铁路地图没有的其他线路，类型未知，C、S 字头车次算城际，G、T 字头车次算高铁，只写线路名时视为在范围内。'
       + '写了具体线路名时，用到这些线路的方案排在前面。省略表示不限线路'),
     alternatives: z.number().int().min(0).max(5).default(2).describe('给出 lines 时，另附的范围外更优方案数量上限'),
+    via: z.string().trim().min(1).optional().describe('途经线路，如“珠机城际”“京沪高速”：每个方案至少有一段乘坐这条线路，其余区段不限。'
+      + `先按离线时刻表在经过该线路的车次中拼出方案（最多比较 ${VIA_CANDIDATES} 个车次区段），再从最好的方案开始用 12306 核验，凑够 limit 个为止。不能和 lines 同时使用`),
     walkTransferMinutes: z.number().int().min(0).max(720).nullable().default(20)
       .describe('中国铁路地图标明可直接换乘的两站之间（如广州南与番禺）的换乘分钟数；null 表示不允许'),
     sameCityTransferMinutes: z.number().int().min(0).max(720).nullable().default(null)
@@ -156,7 +158,7 @@ tool('plan_trip',
     tickets: z.boolean().default(true).describe('在结果中附上 12306 余票和票价。所乘区间既无余票、也不能候补的车次会被排除后重新搜索；'
       + '只能候补的席别 waitlist 为 true，方案的 waitlist 为 true 表示有一程要候补'),
     requireTickets: z.boolean().default(false).describe('只要有票的方案，用户明确要求有票时才打开：所乘区间没有余票的车次（包括只能候补的）会被排除后重新搜索。'
-      + '查不到余票的区段（如超出预售期）不排除。打开时会查询余票并附在结果中'),
+      + '查不到余票的区段（如超出预售期）和还没开售的车次（带 saleOpens）不排除。打开时会查询余票并附在结果中'),
     seatChange: z.boolean().default(false).describe('车内换座，用户明确要这种方案时才打开：直达车全程没有余票时，'
       + `在途经站中从中间往两边找最多 ${SEAT_CHANGE_STOPS} 个车站，前后两段都有余票的作为换座站，写在该程的 seatChange。换乘方案不查。打开时会查询余票`),
     verify: z.boolean().default(true).describe('用 12306 开行日历核验每趟车当天是否开行。关闭后只按离线时刻表判断，'
@@ -164,6 +166,7 @@ tool('plan_trip',
   },
   async input => {
     checkQueryDate(input.date);
+    if (input.via && input.lines) throw new Error('via 和 lines 不能同时使用');
     const t = await timetable();
     const stationsOf = list => list.map(({station, minutes}) => ({id: t.resolve(station), minutes}));
     const leaveAfter = minuteOf(input.leaveAfter);
@@ -188,13 +191,13 @@ tool('plan_trip',
       types: input.trainTypes ?? TRAIN_TYPES, maxTransfers: input.maxTransfers, minTransfer: input.minTransferMinutes,
       cityTransfer, cityPairs, strict: input.strict, scope: input.lines, alternatives: input.alternatives,
       rank: input.rank, limit: input.limit, tickets: input.tickets || input.seatChange || input.requireTickets, requireTickets: input.requireTickets,
-      seatChange: input.seatChange, verify: input.verify,
+      seatChange: input.seatChange, verify: input.verify, via: input.via,
     });
   }, 'plan');
 
 const dayClock = minute => `${formatTime(minute % DAY)}${minute >= DAY ? `(+${Math.floor(minute / DAY)})` : ''}`;
 
-tool('train_schedule', '车次时刻表：经停站、到开时刻、里程、参考站台和途经线路（inferred 表示按地图接轨关系推断）。给出始发日期时同时核验当天是否开行。',
+tool('train_schedule', '车次时刻表：经停站、到开时刻、里程、参考站台和途经线路（取自路路通列车径路；没有径路时按中国铁路地图确定，inferred 表示按接轨关系推断）。给出始发日期时同时核验当天是否开行。',
   {
     train: trainCode,
     date: isoDate.optional().describe('列车始发日期，限今天起 14 天内'),
@@ -223,7 +226,7 @@ tool('train_schedule', '车次时刻表：经停站、到开时刻、里程、�
       return {
         name: record.n, codes: record.c, validFrom: String(record.f), validTo: String(record.t),
         ...(date && {runsByOfflineRules: offline, official12306: official}),
-        lines: linesAlong(record.s.map(stop => t.name(stop[0])), record.d === false ? undefined : record.s.map(stop => stop[3]), record.c[0])
+        lines: t.sections(t.network.trains.indexOf(record))
           .map(({lines, ...section}) => ({line: lines.join('/'), ...section})),
         stops: record.s.map(([station, arrival, departure, km, platform, codeIndex], i) => ({
           station: t.name(station),
@@ -237,19 +240,7 @@ tool('train_schedule', '车次时刻表：经停站、到开时刻、里程、�
     }))};
   }, 'schedule');
 
-tool('train_route', '查指定始发日和车次的 12306 地图径路，含部分不停靠的车站和线路所。'
-  + 'lineCandidates 是按中国铁路地图站序和联络线拓扑匹配出的线路候选，空数组表示无法判断。'
-  + 'lineChanges 按行车顺序列出通过径路节点、联络线锚点或折线识别的换线。'
-  + '可指定径路节点截取区段，也可返回原始坐标折线。',
-  {
-    train: trainCode,
-    date: isoDate.describe('列车始发日期，限今天起 14 天内'),
-    from: z.string().trim().min(1).optional().describe('区段起点名称，须出现在 12306 径路节点中'),
-    to: z.string().trim().min(1).optional().describe('区段终点名称，须出现在 12306 径路节点中'),
-    includeGeometry: z.boolean().default(false).describe('附上 12306 原始坐标折线，适合绘图'),
-  }, trainRoute, 'route');
-
-tool('show_results', '展示 plan_trip、train_route、query_tickets 的结果。支持 MCP Apps 的客户端在对话里显示一张结果卡片，'
+tool('show_results', '展示 plan_trip、query_tickets 的结果。支持 MCP Apps 的客户端在对话里显示一张结果卡片，'
   + '其他客户端得到 format 指定的排版文本。规划过程中的查询不用展示，回答前对最终要给用户看的结果调用一次；'
   + '分段规划的结果（如漠河到哈尔滨、哈尔滨到海口）可以按行程顺序一起展示。',
   {

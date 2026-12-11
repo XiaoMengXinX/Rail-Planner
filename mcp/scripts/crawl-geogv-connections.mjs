@@ -29,7 +29,6 @@ const locations = new Map();
 const discovered = new Set();
 const matchesByName = new Map();
 const coarseByName = new Map();
-const anonymousTracks = [];
 const isConnector = name => name.endsWith('联络线');
 
 const {tileSource, tileJSON, detailZoom, readTile, stats} = await openTiles();
@@ -287,28 +286,6 @@ function endpointMatch(endpoint, contact, x, y) {
   return {...contact, type, at: [x + point.x / extent, y + point.y / extent], outward, extent};
 }
 
-function collectAnonymous(layer, mainlines, x, y) {
-  for (let index = 0; index < (layer?.length ?? 0); index++) {
-    const feature = layer.feature(index);
-    const {type, brunnel = ''} = feature.properties;
-    if (!/^(MINOR|HSR2?|RR2?|R2?|F2?)$/.test(type) || Object.keys(feature.properties).some(key => key.startsWith('name'))) continue;
-    const {extent} = feature;
-    for (const track of feature.loadGeometry()) {
-      if (track.length < 2) continue;
-      const ends = [[track[0], track[1]], [track.at(-1), track.at(-2)]];
-      const matches = ends.map(([point, next]) => {
-        if (point.x < 0 || point.y < 0 || point.x >= extent || point.y >= extent) return null;
-        const endpoint = {point, outward: vector(next, point), brunnel, extent, type};
-        const contacts = candidates(endpoint, mainlines, 2, true);
-        return contacts.length === 1 ? endpointMatch(endpoint, contacts[0], x, y) : null;
-      });
-      if (matches.every(Boolean) && matches[0].line !== matches[1].line) {
-        anonymousTracks.push({matches, track: track.map(point => [x + point.x / extent, y + point.y / extent])});
-      }
-    }
-  }
-}
-
 async function scanDetail(tiles) {
   await mapLimited([...tiles], WIDTH, async tile => {
     const [x, y] = tile.split('/').map(Number);
@@ -316,7 +293,6 @@ async function scanDetail(tiles) {
     readPoints(layers, x, y, detailZoom);
     const tracks = namedRail(layers.rail);
     const {mainlines, connectors} = trackGeometry(tracks);
-    if (mainlines.size > 1) collectAnonymous(layers.rail, mainlines, x, y);
     for (const name of connectors.keys()) discovered.add(name);
     for (const endpoint of terminalEnds(connectors)) {
       const {name} = endpoint;
@@ -422,17 +398,11 @@ for (const [name, matches] of [...matchesByName].sort(([a], [b]) => a.localeComp
     connections.push({name, mapType: first.type, ...primary, ...(variants.length > 1 && {variants})});
   }
 }
-const anonymous = [];
-for (const {matches, track} of anonymousTracks.sort((first, last) => compareMatches(first.matches[0], last.matches[0]))) {
-  const anchors = await Promise.all(matches.map(async match => await anchor(match.line, null, match) ?? {line: match.line}));
-  anonymous.push({anchors, track});
-}
 const recognized = new Set(connections.map(({name}) => name));
 const unresolved = [...discovered].filter(name => !recognized.has(name)).sort((a, b) => a.localeCompare(b));
-const routePoints = Object.fromEntries([...mapPoints].sort(([a], [b]) => a.localeCompare(b)).map(([kid, {point}]) => [kid, point]));
 const output = {tileSource, ...(areas.length && {areas}), discovery, detail: {zoom: detailZoom, tiles: tiles.size},
-  connections, anonymous, routePoints, unresolved};
+  connections, unresolved};
 const temporary = new URL(`./.geogv-connections-${process.pid}.json`, OUTPUT);
 await fs.writeFile(temporary, JSON.stringify(output, null, 2) + '\n');
 await fs.rename(temporary, OUTPUT);
-console.log(`${connections.length} 条具名联络线、${anonymous.length} 段无名连接匹配两端接轨，${unresolved.length} 个名称待确认。下载 ${stats.downloads} 个瓦片，缓存命中 ${stats.cacheHits} 个`);
+console.log(`${connections.length} 条具名联络线，${unresolved.length} 个名称待确认。下载 ${stats.downloads} 个瓦片，缓存命中 ${stats.cacheHits} 个`);

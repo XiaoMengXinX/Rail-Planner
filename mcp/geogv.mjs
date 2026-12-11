@@ -1,7 +1,6 @@
 // Line and station data crawled from cnrail.geogv.org (中国铁路地图) by scripts/crawl-geogv.mjs.
 import fs from 'node:fs';
 import {indexConnections, inferSections, lineFamily} from './geogv-topology.mjs';
-import {routeLineChanges} from './geogv-route.mjs';
 
 const UNLISTED = '未收录线路';
 const TILE_SOURCE = '中国铁路地图瓦片（车站接口未收录）';
@@ -15,19 +14,24 @@ function load() {
   const tileLines = new URL('./data/geogv-tile-lines.json', import.meta.url);
   if (fs.existsSync(tileLines)) addTileLines(data, JSON.parse(fs.readFileSync(tileLines, 'utf8')));
   const topology = new URL('./data/geogv-connections.json', import.meta.url);
-  const {connections, anonymous = [], routePoints = {}, detail, tileSource} = fs.existsSync(topology)
+  const {connections, tileSource} = fs.existsSync(topology)
     ? JSON.parse(fs.readFileSync(topology, 'utf8'))
     : {connections: []};
   data.connections = connections.map(connection => ({...connection, tileSource}));
   data.connectionsByPair = indexConnections(connections);
-  data.routeTopology = {catalog: new Map(Object.values(data.lines).map(line => [line.name, line])),
-    connectionsByPair: indexConnections([...connections, ...anonymous], true), routePoints, zoom: detail?.zoom};
   data.stationLines = new Map(Object.entries(data.stations).map(([name, station]) =>
     [name, new Set(station.lines.map(line => data.lines[line.eid]?.name).filter(Boolean))]));
+  data.catalogFamilies = new Set(Object.values(data.lines).map(line => lineFamily(line.name)));
+  // Station links the line's own station list lacks, such as those found on the map's tiles, count as well.
+  data.linesAt = new Map();
+  const link = (station, line) => {
+    const key = junctionKey(station);
+    if (!data.linesAt.has(key)) data.linesAt.set(key, new Set());
+    data.linesAt.get(key).add(line);
+  };
+  for (const line of Object.values(data.lines)) for (const [station] of line.stations) link(station, line);
+  for (const [name, {lines}] of Object.entries(data.stations)) for (const {eid} of lines) if (data.lines[eid]) link(name, data.lines[eid]);
   data.lineTypes = new Map(Object.values(data.lines).flatMap(line => [[lineFamily(line.name), line.type], [line.name, line.type]]));
-  for (const {name, mapType} of connections) {
-    if (mapType === 'HSR') data.lineTypes.set(name, '高速铁路');
-  }
   return data;
 }
 
@@ -51,8 +55,10 @@ function addTileLines(target, {source, zoom, lines, links}) {
 }
 
 const bare = name => String(name).trim().replace(/线$/, '');
-// Scope entries name whole lines; a catalog section in the scope stands for its line.
-const scopeKey = name => bare(lineFamily(String(name).trim()));
+// Scope entries name whole lines, a catalog section in the scope standing for its line, and ways of writing one line
+// come to one key: 京沪高铁, 京沪高速 and 京沪高速线; 贵广客专 and 贵广客运专线.
+const scopeKey = name => lineFamily(String(name).trim()).replace(/(客运专线|客专线?)$/, '客专').replace(/线$/, '')
+  .replace(/(高速铁路|高铁|高速)$/, '高速').replace(/城际铁路$/, '城际').replace(/铁路$/, '');
 
 export function stationSummary(name) {
   const station = load().stations[name];
@@ -90,35 +96,105 @@ export function transferPairs() {
   return Object.entries(load().stations).flatMap(([name, station]) => (station.transfers ?? []).map(other => [name, other]));
 }
 
-// Sections of a ride named by the lines both ends of each consecutive stop pair lie on. Pairs the map has no
-// shared line for are 未收录线路. Catalog sections are named by their whole line, so a ride from 桐城东 to 太湖南
-// through the junction of 京港高速线合安段 and 安九段 stays on 京港高速线. `code`, the train's code, picks between
-// lines that fit the mileage equally.
-export function linesAlong(names, mileage, code) {
-  const {stationLines, stations, lines: catalog, connectionsByPair} = load();
-  const features = name => stations[name]?.lines.map(({eid}) => catalog[eid]).filter(Boolean) ?? [];
-  const sections = [];
+// The sections between every pair of consecutive stops of a train, entry i covering stop i to stop i + 1, and the
+// lines they run on. `route`, the train's route from lltskb (routeLookup in lib/lltskb-db.mjs), names the line of
+// every stretch of track, junctions included: G5 runs 京沪高速线 to 黄渡所, 黄渡联络线 to 南翔北所 and 沪宁城际线
+// into 上海. Stop pairs the route does not cover, and trains without one, are named by the lines both stops lie on
+// in the map's catalog, inferred across lines by inferSections, or 未收录线路. Catalog sections are named by their
+// whole line, so a ride from 桐城东 to 太湖南 through the junction of 京港高速线合安段 and 安九段 stays on 京港高速线.
+// `code`, the train's code, picks between catalog lines that fit the mileage equally.
+export function linesByStop(names, mileage, code, route) {
+  const pairs = [];
+  let cursor = 0;
   for (let i = 1; i < names.length; i++) {
     const from = names[i - 1], to = names[i];
-    const before = stationLines.get(from), after = stationLines.get(to);
+    const start = route?.findIndex((node, index) => index >= cursor && node.station === from) ?? -1;
+    const end = start < 0 ? -1 : route.findIndex((node, index) => index > start && node.station === to);
+    if (end >= 0) cursor = end;
     const km = mileage?.[i] != null && mileage[i - 1] != null ? mileage[i] - mileage[i - 1] : 0;
-    const shared = before && after ? fittingLines([...before].filter(line => after.has(line)), from, to, km, features, code) : [];
-    const inferred = !shared.length && km > 0 && before && after
-      ? inferSections(from, to, km, stations[from].kid, stations[to].kid, features(from), features(to), connectionsByPair)
-      : [];
-    const parts = (inferred.length ? inferred : [{from, to, lines: shared.length ? shared : [UNLISTED]}])
-      .map(part => ({...part, lines: [...new Set(part.lines.map(lineFamily))]}));
-    // Sections of one line joined at a junction are that line, not an inference.
-    if (parts.length > 1 && parts.every(part => part.lines.join() === parts[0].lines.join())) {
-      parts.splice(0, parts.length, {from, to, lines: parts[0].lines});
-    }
-    for (const part of parts) {
-      const last = sections.at(-1);
-      if (last && last.inferred === part.inferred && last.lines.join() === part.lines.join()) last.to = part.to;
-      else sections.push(part);
-    }
+    pairs.push(end >= 0 ? routeParts(route.slice(start, end + 1)) : catalogParts(from, to, km, code));
+  }
+  return pairs;
+}
+
+// Consecutive sections on one line, as linesByStop gives them, joined into one.
+export function mergeSections(parts) {
+  const sections = [];
+  for (const part of parts) {
+    const last = sections.at(-1);
+    if (last && last.inferred === part.inferred && last.lines.join() === part.lines.join()) last.to = part.to;
+    else sections.push({...part});
   }
   return sections;
+}
+
+function routeParts(nodes) {
+  const parts = [];
+  for (let index = 1; index < nodes.length; index++) {
+    const line = routeLineName(nodes[index].line), last = parts.at(-1);
+    if (last?.lines[0] === line) last.to = nodes[index].station;
+    else parts.push({from: nodes[index - 1].station, to: nodes[index].station, lines: [line]});
+  }
+  return parts;
+}
+
+// The catalog line an lltskb route line stands for, by name or else by the stations they share, named as a whole
+// line: lltskb names lines in at most five characters (沪宁高速 for 沪宁城际线, 京港合安段 for 京港高速线). The
+// catalog line sharing most stations is taken when it has at least 80% of them and clearly more than the next, or
+// merely more when its name begins like the lltskb name (胶济客专线 shares 16 stations with 胶济客运专线 and 13 with
+// 胶济线). A connecting line (宁东联络线, 南平北联线) is taken only for a catalog connecting line, and a line only
+// conventional trains run on (海南西环线) not for a high-speed or fast line beside it. Lines the catalog lacks,
+// mostly short connecting lines such as 黄渡联络线, keep the lltskb name.
+const routeLineNames = new WeakMap();
+function routeLineName(line) {
+  if (routeLineNames.has(line)) return routeLineNames.get(line);
+  const {catalogFamilies, linesAt} = load();
+  let name = [line.name, `${line.name}线`].find(candidate => catalogFamilies.has(candidate));
+  if (!name) {
+    const connecting = CONNECTING_NAME.test(line.name);
+    const conventional = [...line.classes].every(initial => CONVENTIONAL.test(initial));
+    const fits = ({name: candidate, type}) => (!connecting || isConnecting(candidate, type))
+      && !(conventional && (type === '高速铁路' || type === '快速铁路'));
+    const shared = new Map();
+    for (const station of line.stations) {
+      const families = new Set([...linesAt.get(junctionKey(station)) ?? []].filter(fits).map(candidate => lineFamily(candidate.name)));
+      for (const family of families) shared.set(family, (shared.get(family) ?? 0) + 1);
+    }
+    const [[best, count] = [], [, runnerUp = 0] = []] = [...shared].sort((a, b) => b[1] - a[1]);
+    const clear = count - runnerUp >= Math.max(2, line.stations.length * 0.2)
+      || (count > runnerUp && best.startsWith(line.name.slice(0, 2)));
+    name = count >= line.stations.length * 0.8 && clear ? best : line.name;
+  }
+  routeLineNames.set(line, name);
+  return name;
+}
+
+// Names of connecting lines, lltskb cutting them short at five characters: 黄渡联络线, 衢州西联络, 南平北联线.
+const CONNECTING_NAME = /联(络)?线?$/;
+// Connecting lines are the catalog's LINK lines (仙宁线) and lines named as such, whatever type the catalog gives
+// them (徐州东联络线 is a 高速铁路 line there, 安庆联络线 a 快速铁路 one).
+const isConnecting = (name, type) => type === 'LINK' || CONNECTING_NAME.test(name);
+
+// lltskb writes junctions as 黄渡所 where the map writes 黄渡线路所.
+const junctionKey = name => name.replace(/线路所$/, '所');
+
+// Sections between two stops named by the lines both lie on in the map's catalog, or inferred across lines by
+// inferSections; one 未收录线路 section when neither works.
+function catalogParts(from, to, km, code) {
+  const {stationLines, stations, lines: catalog, connectionsByPair} = load();
+  const features = name => stations[name]?.lines.map(({eid}) => catalog[eid]).filter(Boolean) ?? [];
+  const before = stationLines.get(from), after = stationLines.get(to);
+  const shared = before && after ? fittingLines([...before].filter(line => after.has(line)), from, to, km, features, code) : [];
+  const inferred = !shared.length && km > 0 && before && after
+    ? inferSections(from, to, km, stations[from].kid, stations[to].kid, features(from), features(to), connectionsByPair)
+    : [];
+  const parts = (inferred.length ? inferred : [{from, to, lines: shared.length ? shared : [UNLISTED]}])
+    .map(part => ({...part, lines: [...new Set(part.lines.map(lineFamily))]}));
+  // Sections of one line joined at a junction are that line, not an inference.
+  if (parts.length > 1 && parts.every(part => part.lines.join() === parts[0].lines.join())) {
+    return [{from, to, lines: parts[0].lines}];
+  }
+  return parts;
 }
 
 // Of the lines both stations lie on, the ones whose distance between them fits the timetable mileage best:
@@ -151,71 +227,37 @@ function fittingLines(lines, from, to, km, features, code) {
 const CONVENTIONAL = /^([ZNVY]|\d)/;
 const FASTER = new Set(['快速铁路', '高速/普速铁路']);
 
-let routeNodes;
-
-function indexRouteNodes() {
-  const nodes = new Map();
-  const add = (name, kid, line) => {
-    const identities = nodes.get(name) ?? new Map();
-    const lines = identities.get(kid) ?? new Set();
-    lines.add(line);
-    identities.set(kid, lines);
-    nodes.set(name, identities);
-  };
-  const {lines: catalog, stations} = load();
-  for (const line of Object.values(catalog)) {
-    for (const [name, , kid] of line.stations) add(name, kid, line.name);
-  }
-  // Station links the line's own station list lacks, such as those found on the map's tiles.
-  for (const [name, {kid, lines}] of Object.entries(stations)) {
-    for (const {eid} of lines) if (catalog[eid]) add(name, kid, catalog[eid].name);
-  }
-  return nodes;
-}
-
-function routeNode(name) {
-  routeNodes ??= indexRouteNodes();
-  const canonical = routeNodes.has(name) ? name : name.replace(/所$/, '线路所');
-  const identities = routeNodes.get(canonical);
-  if (identities?.size !== 1) return null;
-  const [kid, lines] = identities.entries().next().value;
-  return {name: canonical, kid, lines, point: load().routeTopology.routePoints[kid]};
-}
-
-function routeLineCandidates(from, to) {
-  const {connections} = load();
-  const start = routeNode(from), end = routeNode(to);
-  if (!start || !end) return [];
-  const first = start.lines, last = end.lines;
-  const candidates = [...first].filter(line => last.has(line));
-  for (const connection of connections) {
-    for (const {anchors: [left, right]} of connection.variants ?? [connection]) {
-      if ((left.station === start.name && right.station === end.name && first.has(left.line) && last.has(right.line))
-        || (right.station === start.name && left.station === end.name && first.has(right.line) && last.has(left.line))) {
-        candidates.push(connection.name);
-      }
-    }
-  }
-  return [...new Set(candidates)];
-}
-
-export function analyseRoute(segments) {
-  const annotated = segments.map(segment => ({...segment, lineCandidates: routeLineCandidates(segment.from, segment.to)}));
-  return {segments: annotated, lineChanges: routeLineChanges(annotated, {...load().routeTopology, node: routeNode})};
-}
-
 // `scope` lists 城际, 高铁 or line names. 城际 covers sections on lines named …城际, 高铁 sections on 高速铁路
-// lines. Sections the map has no line for are covered by 城际 when the train is a C or S train and by 高铁 when it
-// is a G or T train (T names 300 km/h EMUs from 2026-12-28); with only line names they pass, as they cannot be
-// checked. Returns the sections no entry covers.
+// lines. Connecting lines (isConnecting) count as having no type of their own, so one the scope does not name
+// follows the lines it joins: it is covered when the nearest sections on other lines before and after it are, or
+// the one of them a leg has when it starts or ends on the connecting line. Sections of unknown type,
+// 未收录线路 and other lltskb lines the catalog lacks (杭甬线), and a connecting line with no other line beside it,
+// are covered by 城际 when the train is a C or S train and by 高铁 when it is a G or T train (T names 300 km/h
+// EMUs from 2026-12-28); with only line names they pass, as they cannot be checked. Returns the sections no entry
+// covers.
 export function outsideSections(code, sections, scope) {
   const names = scope.filter(item => item !== '城际' && item !== '高铁').map(scopeKey);
   const intercity = scope.includes('城际'), highSpeed = scope.includes('高铁');
-  const coversUnlisted = (intercity && 'CS'.includes(code[0])) || (highSpeed && 'GT'.includes(code[0])) || (!intercity && !highSpeed);
-  const covered = line => line === UNLISTED ? coversUnlisted : names.includes(scopeKey(line))
-    || (intercity && line.includes('城际')) || (highSpeed && load().lineTypes.get(line) === '高速铁路');
-  return sections.filter(section => !section.lines.some(covered));
+  const coversUnknown = (intercity && 'CS'.includes(code[0])) || (highSpeed && 'GT'.includes(code[0])) || (!intercity && !highSpeed);
+  const {lineTypes} = load();
+  const named = line => names.includes(scopeKey(line)) || (intercity && line.includes('城际'));
+  const covered = line => named(line) || (lineTypes.has(line) ? highSpeed && lineTypes.get(line) === '高速铁路' : coversUnknown);
+  const connectingLine = line => !named(line) && isConnecting(line, lineTypes.get(line));
+  const own = sections.map(section => section.lines.some(covered));
+  const connecting = sections.map(({lines}) => lines.every(connectingLine));
+  const beside = (index, step) => {
+    for (let at = index + step; at >= 0 && at < sections.length; at += step) if (!connecting[at]) return own[at];
+    return null;
+  };
+  return sections.filter((section, index) => {
+    if (!connecting[index]) return !own[index];
+    const sides = [beside(index, -1), beside(index, 1)].filter(side => side !== null);
+    return sides.length ? sides.includes(false) : !coversUnknown;
+  });
 }
 
 // Whether a section runs on one of the lines named in `scope`.
 export const onNamedLine = (section, scope) => section.lines.some(line => scope.map(scopeKey).includes(scopeKey(line)));
+
+// Whether a line's name holds `text` as written in a scope (沪渝蓉 in 沪渝蓉武宜), for suggesting names.
+export const nameHolds = (line, text) => scopeKey(line).includes(scopeKey(text));

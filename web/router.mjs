@@ -93,11 +93,15 @@ const moveCost = (cityTransfer, cityPairs, from, to) => cityPairs?.[`${from}-${t
 
 // Lower bound of the remaining minutes (fastest) or kilometres (shortest) from every station to `to`: a
 // backward Dijkstra over consecutive stops that ignores waiting, dwell and dates. Infinity means `to` cannot
-// be reached at all. Cached because verified searches repeat the same query.
-function remainingBound(network, to, mode, types, cityTransfer, cityPairs) {
-  const key = `${mode}:${to}:${types}:${cityTransfer}:${JSON.stringify(cityPairs)}`;
-  network.bounds ??= new Map();
-  if (network.bounds.has(key)) return network.bounds.get(key);
+// be reached at all. Cached because verified searches repeat the same query; by the cityPairs object, which
+// callers replace rather than change, as a key built from its thousands of pairs would cost more than a lookup.
+export function remainingBound(network, to, mode, types, cityTransfer, cityPairs) {
+  const key = `${mode}:${to}:${types}:${cityTransfer}`;
+  network.bounds ??= new WeakMap();
+  const pairsKey = cityPairs ?? network;
+  if (!network.bounds.has(pairsKey)) network.bounds.set(pairsKey, new Map());
+  const bounds = network.bounds.get(pairsKey);
+  if (bounds.has(key)) return bounds.get(key);
   network.reverse ??= {};
   network.reverse[mode] ??= (() => {
     const edges = Array.from({length:network.stations.length}, () => []);
@@ -127,7 +131,7 @@ function remainingBound(network, to, mode, types, cityTransfer, cityPairs) {
       if (move !== false) relax(other, cost+(mode === 'shortest' ? 0 : move));
     }
   }
-  network.bounds.set(key, bound);
+  bounds.set(key, bound);
   return bound;
 }
 

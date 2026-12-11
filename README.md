@@ -2,7 +2,7 @@
 
 在两站之间找用时最短或里程最短的列车方案，可以限制换乘次数、最少换乘时间、最早出发时间和最晚到达时间。时刻表来自路路通的离线数据库，开行状态和票价向 12306 查询。
 
-仓库同时提供 rail-planner MCP：为 AI 助手提供国铁出行规划能力的 MCP 服务，支持行程规划、车次时刻、列车径路、余票与票价查询，安装和使用见 [mcp/README.md](mcp/README.md)。
+仓库同时提供 rail-planner MCP：为 AI 助手提供国铁出行规划能力的 MCP 服务，支持行程规划、车次时刻与途经线路、余票与票价查询，安装和使用见 [mcp/README.md](mcp/README.md)。
 
 把下面这句话发给正在使用的 AI 助手，例如 Claude Code、Codex、Cursor，即可安装 MCP 和配套 skill：
 

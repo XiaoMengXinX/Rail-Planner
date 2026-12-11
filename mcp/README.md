@@ -1,6 +1,6 @@
 # rail-planner MCP
 
-rail-planner MCP 是为 AI 助手提供国铁出行规划能力的 MCP 服务，支持行程规划、车次时刻、列车径路、余票与票价查询。路径搜索与开行核验沿用 rail-planner 网页版的实现；时刻表取自路路通离线数据，余票、票价和开行日历来自 12306，线路与车站资料来自[中国铁路地图](https://cnrail.geogv.org/zhcn/)。
+rail-planner MCP 是为 AI 助手提供国铁出行规划能力的 MCP 服务，支持行程规划、车次时刻与途经线路、余票与票价查询。方案在本地用 rail-planner 网页版的离线搜索器查找；时刻表取自路路通离线数据，余票、票价和开行日历来自 12306，线路与车站资料来自[中国铁路地图](https://cnrail.geogv.org/zhcn/)。
 
 配套 skill 位于 `skill/rail-trip/`，用于指导 AI 理解出行需求、确定候选车站并解读查询结果。同时配置了[高德地图 MCP](https://lbs.amap.com/api/mcp-server/gettingstarted)时，skill 会在出发地或目的地是具体地点时，用它查附近车站，并比较步行、公交地铁和打车的接驳时间；没有配置时，会请用户改说车站名或城市名。
 
@@ -23,37 +23,33 @@ rail-planner MCP 是为 AI 助手提供国铁出行规划能力的 MCP 服务，
 | `station_info` | 车站所在线路、相邻站、可换乘车站、同城车站 |
 | `line_info` | 线路类型、设计速度、站序和里程 |
 | `plan_trip` | 门到门行程规划，附余票、票价和每程经过的线路 |
-| `train_schedule` | 车次经停时刻和指定日期是否开行 |
-| `train_route` | 12306车次地图径路、途经节点和cnrail线路候选 |
+| `train_schedule` | 车次经停时刻、途经线路和指定日期是否开行 |
 | `query_tickets` | 两站间某天的余票和票价 |
-| `show_results` | 一次展示若干 `plan_trip`、`train_route`、`query_tickets` 结果，支持 MCP Apps 的客户端显示结果卡片 |
+| `show_results` | 一次展示若干 `plan_trip`、`query_tickets` 结果，支持 MCP Apps 的客户端显示结果卡片 |
 
 `plan_trip` 接受多个候选出发站和到达站，每个站可以带上市内交通分钟数。工具对每一组出发站和到达站，在出发时间窗口内反复调用搜索器：先找出用时最短的方案，再分别在“到达更早”和“出发更晚”两个子窗口里继续搜索，得到一组互不被支配的方案，最后按最早到达或门到门用时排序。每个方案都已用 12306 开行日历核验。
 
 `leaveAfter` 和 `leaveBefore` 默认是出发当天的 00:00 和 23:59，`arriveBy` 默认是从出发当天算起第 5 天的 23:59。可用 `leaveBefore` 限定出发时段，用 `arriveBy` 指定最晚到达时间。`arriveBy` 接受当天的 `HH:MM` 或带日期的 `YYYY-MM-DD HH:MM`。结果的 `window` 会返回实际使用的出发时段和最晚到达时间。
 
-`plan_trip` 有两种方式表达可乘范围：
+`plan_trip` 有三种方式表达可乘范围。`trainTypes` 可以和另外两种同时用，`lines` 和 `via` 不能同时用：
 
 - `trainTypes` 按车次字头过滤。
-- `lines` 是优先的线路范围，可写“城际”“高铁”或具体线路名。结果先列范围内的方案，再附上范围外但出发更晚、到达更早或换乘更少的方案，并注明超出范围的区段。中国铁路地图没收录线路的区段标为“未收录线路”。
+- `lines` 是优先的线路范围，可写“城际”“高铁”或具体线路名。结果先列范围内的方案，再附上范围外但出发更晚、到达更早或换乘更少的方案，并注明超出范围的区段。确定不了线路的区段标为“未收录线路”。
+- `via` 是途经线路：每个方案至少有一段乘坐这条线路，其余区段不限。工具先用离线时刻表找出经过这条线路的车次，按最早可能到达（`rank: "duration"` 时按最短用时）的下界排序，在线路区间里挑出起点最容易赶上的上车站和离终点最近的下车站，再拼上前后两段的换乘，可以步行换乘到邻近车站。
 
-`plan_trip`、`query_tickets`、`train_schedule`、`train_route` 的 `format` 参数可选 `json`、`markdown`、`text`，默认 `json`；`show_results` 默认 `markdown`。选后两种时，文本内容是排好版的结果，`structuredContent` 里仍有完整的结构化数据，方便接入聊天机器人。
+规划先只用离线时刻表选出要展示的方案，再用 12306 核验这些方案：开行日历确认每趟车当天开行，查余票时确认每一程能买到票或候补。有方案不通过时，把 12306 的结果记入离线搜索（停运的日期不再开行，无票车次在同一对车站间排除），重新选方案再核验，直到全部通过。所以 12306 只查展示的方案和被它们替换掉的方案里的车次。
 
-Desktop客户端可将 `plan_trip`、`train_route`、`query_tickets` 或 `show_results` 的结果传入 `node mcp/render-result.mjs <plan|route|tickets|results> html`，生成可离线预览的HTML。TUI直接用 `show_results` 默认返回的 Markdown。两端共用表格定义，使用方式见[展示模板](skill/rail-trip/references/presentation.md)。
+`plan_trip`、`query_tickets`、`train_schedule` 的 `format` 参数可选 `json`、`markdown`、`text`，默认 `json`；`show_results` 默认 `markdown`。选后两种时，文本内容是排好版的结果，`structuredContent` 里仍有完整的结构化数据，方便接入聊天机器人。
 
-`train_route` 传入车次 `train` 和列车始发日 `date`，可用 `from`、`to` 按12306径路节点名称截取区段。`segments` 按12306的 `index` 排序，端点可以是列车不停靠的车站或线路所。`lineCandidates` 来自cnrail的站序和联络线接轨数据，空数组表示线路待确认。设 `includeGeometry: true` 可取得12306原始坐标折线，供绘图使用。结果按车次和始发日在进程内缓存5分钟，`plan_trip` 的搜索过程独立运行。
+Desktop客户端可将 `plan_trip`、`query_tickets` 或 `show_results` 的结果传入 `node mcp/render-result.mjs <plan|tickets|results> html`，生成可离线预览的HTML。TUI直接用 `show_results` 默认返回的 Markdown。两端共用表格定义，使用方式见[展示模板](skill/rail-trip/references/presentation.md)。
 
-`lineChanges` 按行车顺序给出换线的 `fromLine`、`toLine` 及发生换线的径路节点或区段 `from`、`to`。`evidence` 为 `route-node` 时，换线前后的区段各有唯一线路，为 `route-anchors` 时，径路节点匹配具名联络线的两端，为 `route-polyline` 时，12306折线按方向通过cnrail的接轨位置。跨两个径路区段匹配时，`via` 给出其共同节点。`connector` 为名称时表示识别出具名联络线，为 `null` 时表示匹配无名轨道，缺省时表示只识别到正线间的换线。折线匹配使用同名径路节点对齐两套坐标，匹配范围取决于本地拓扑和径路端点覆盖。
-
-Markdown和纯文本按行车顺序展示换线，例如 `达成线→高南线` 或 `霸徐线→霸徐京广高速联络线→京广高速线`。
-
-余票和核验有三个开关：`tickets` 决定是否在结果中附上余票和票价，`requireTickets` 只保留有票的方案，`verify` 决定是否用 12306 开行日历核验。`requireTickets`、`seatChange` 打开时也会查询余票并附在结果中。`verify`、`tickets`、`requireTickets`、`seatChange` 都关闭时，规划完全不访问 12306。查询余票时，所乘区间既无余票、也不能候补的车次会被排除；只能候补的车次照常列出，席别标“候补”。候补信息来自余票接口每行的第 37 项（车次是否开通候补）和第 38 项（不能候补的席别代码），无座不能候补。打开 `requireTickets` 时，只能候补的车次也会被排除。
+余票和核验有三个开关：`tickets` 决定是否在结果中附上余票和票价，`requireTickets` 只保留有票的方案，`verify` 决定是否用 12306 开行日历核验。`requireTickets`、`seatChange` 打开时也会查询余票并附在结果中。`verify`、`tickets`、`requireTickets`、`seatChange` 都关闭时，规划完全不访问 12306。查询余票时，所乘区间既无余票、也不能候补的车次会被排除；只能候补的车次照常列出，席别标“候补”。车次开通候补、席别已售完且候补未满时可以候补，无座和多功能座不能候补。打开 `requireTickets` 时，只能候补的车次也会被排除。还没开售的车次（最后一个预售日开售前）不论是否打开 `requireTickets` 都照常列出，写明起售时间和各席别票价，`saleOpens` 是 12306 给的起售时间，如“8点15分起售”。
 
 `seatChange` 查车内换座：直达车全程没有余票时，在途经站中从中间往两边最多试 6 个车站，每站分别查前后两段的余票，两段都有余票的作为换座站，写在该程的 `seatChange`。换乘方案不查。
 
 行程详情中的车型来自路路通`jlb.dat`，按车次和列车始发日匹配。查到时，结果的分程含`rollingStock`字段，内容可能包含重联等编组说明。
 
-`show_results` 带有 MCP Apps 视图 `ui://rail-planner/result.html`。客户端每调用一次带视图的工具就显示一张卡片，所以查询工具不带视图：`plan_trip`、`train_route`、`query_tickets` 的结果带 `resultId`，server 在进程内保留最近 50 个，AI 查询完成后用 `show_results` 按顺序传入要展示的 `resultId`，可附总标题和每个结果的小标题。Claude、ChatGPT、VS Code、Cursor、Codex Desktop、ZCode 等支持 MCP Apps 的客户端显示一张结果卡片，其他客户端得到 `format` 指定的文本。视图由 `app-view.mjs` 生成，把 `skill/rail-trip/assets/result.html`、`format.mjs` 和 `web/dates.mjs` 内联成一个页面，和 HTML 文件、Markdown 共用同一套渲染代码。修改 Markdown 表格后运行 `node scripts/build-tui-examples.mjs`，重新生成 skill 里的 TUI 范例。
+`show_results` 带有 MCP Apps 视图 `ui://rail-planner/result.html`。客户端每调用一次带视图的工具就显示一张卡片，所以查询工具不带视图：`plan_trip`、`query_tickets` 的结果带 `resultId`，server 在进程内保留最近 50 个，AI 查询完成后用 `show_results` 按顺序传入要展示的 `resultId`，可附总标题和每个结果的小标题。Claude、ChatGPT、VS Code、Cursor、Codex Desktop、ZCode 等支持 MCP Apps 的客户端显示一张结果卡片，其他客户端得到 `format` 指定的文本。视图由 `app-view.mjs` 生成，把 `skill/rail-trip/assets/result.html`、`format.mjs` 和 `web/dates.mjs` 内联成一个页面，和 HTML 文件、Markdown 共用同一套渲染代码。修改 Markdown 表格后运行 `node scripts/build-tui-examples.mjs`，重新生成 skill 里的 TUI 范例。
 
 换站换乘默认只允许中国铁路地图标明可直接换乘的车站对，例如广州南和番禺。路路通整座城市的同城分组需要显式打开。
 
@@ -122,7 +118,7 @@ node scripts/crawl-geogv-tile-lines.mjs
 
 第二个脚本默认自动扫描全国。从cnrail当前瓦片源的覆盖范围开始，按线路目录和车站ID筛选含大陆铁路的瓦片，逐级下钻到第9级发现具名联络线。脚本在瓦片内拼接同名轨道、去重边，再选取疑似端点和多线共用节点附近的最高精度瓦片，核对轨道的接轨位置、切线方向和桥隧属性。瓦片按源版本缓存在 `geogv-tiles/`，中断后重跑可继续，瓦片源更新后会使用新的缓存目录。
 
-生成的 `connections` 收录能匹配两端正线和车站锚点的具名联络线，`variants` 保存同名线路的不同接轨方向。只有接轨点的分支供 `train_route` 用折线核对。`anonymous` 保存细节瓦片内两端分别接到不同线路的无名轨道候选。`unresolved` 记录已发现但接轨仍待确认的名称。也可传入一对或多对对角车站生成指定区域的数据，例如 `node scripts/crawl-geogv-connections.mjs 白洋淀 徐水东`。
+生成的 `connections` 收录能匹配两端正线和车站锚点的具名联络线，`variants` 保存同名线路的不同接轨方向。`unresolved` 记录已发现但接轨仍待确认的名称。也可传入一对或多对对角车站生成指定区域的数据，例如 `node scripts/crawl-geogv-connections.mjs 白洋淀 徐水东`。
 
 第三个脚本补车站接口的缺口，例如琶莲城际线：车站接口没有把广州莲花山、化龙南、深井、琶洲关联到这条线，瓦片上却画着它的轨道。脚本找出时刻表里相邻停站却没有共同线路的区段，先在覆盖两站的第9级瓦片中拼接同名轨道，找出同时贴近两站（约 140 m 以内）的线路（“广惠城际线 狮子洋隧道”这类分段归入主线）。第9级的线形简化较多，短区段量出的距离会偏长，所以再换到最多 4 个瓦片能覆盖这段区间的最精细级别，沿轨道重新量距离。然后按以下规则判断：
 
@@ -134,7 +130,9 @@ node scripts/crawl-geogv-tile-lines.mjs
 
 `lines` 是目录里没有的线路及其沿轨道的站序（`runs`），`links` 是车站与线路的关联及时刻表证据，`coverage` 记录扫描范围。两站跨越超过 9 个瓦片的区段多为跨线快车，由联络线数据处理，不在此核查。MCP 加载时把这些线路以 `tile:线名` 加入线路表，车站资料和线路资料会注明来源是地图瓦片。
 
-`plan_trip` 和 `train_schedule` 的线路区段用 `inferred` 标记推断结果。相邻两站同在几条线路上时（如哈尔滨、天津这类普速线和高铁共用的车站），取两站在线路上的里程差与时刻表里程最接近的线路；里程也一样时，动车组取高速铁路，普速列车取普速线路；仍分不开时用“/”列出候选。线路目录里的分段（例如“京港高速线合安段”“京港高速线安九段”）在行程中统一写成整条线“京港高速线”，`lines` 写分段名称时也按整条线匹配。`line_info` 返回联络线的分析锚点及瓦片来源，锚点可能是列车不停靠的车站。
+`plan_trip` 和 `train_schedule` 的线路区段优先取路路通数据包 `routes.dat` 里的列车径路。路路通按车次记录列车依次走哪几条线路、在哪个车站或线路所转线，联络线也有名字，例如 G5 走京沪高速线到黄渡所，经黄渡联络线到南翔北所，再走沪宁城际线进上海。路路通的线路名最长五个字（“沪宁高速”“京港合安段”），所以先按名称、再按共有车站对应到中国铁路地图的线路目录：共有车站最多的那条线占路路通线路车站的八成以上，且明显多于第二名，或者名称开头相同、只是多于第二名时，改用目录里的整条线名，线路类型也随之确定。对应不上的线路（多为黄南线、虹封线这类短线）保留路路通原名。线路范围判断时，联络线没有自己的类型，跟随它两头连接的线路：前后区段都在范围内时，联络线也算在范围内。联络线指目录里类型为联络线的线路，以及名字以“联络线”“联络”“联线”或“联”结尾的线路，目录给它们标了其他类型时也算（如徐州东联络线在目录里是高速铁路）。“未收录线路”、目录里没有的其他路路通线路和两头都没有其他线路的联络线类型未知，按车次字头判断：C、S 字头车次算城际，G、T 字头车次算高铁，只写线路名时视为在范围内。
+
+没有径路的车次，以及径路里找不到的停站，按中国铁路地图的线路目录确定：两站同在一条或几条线路上时取这些线路，两站不在同一条线路上时按接轨关系推断，推断出的区段用 `inferred` 标记，都不行时标为“未收录线路”。相邻两站同在几条线路上时（如哈尔滨、天津这类普速线和高铁共用的车站），取两站在线路上的里程差与时刻表里程最接近的线路；里程也一样时，动车组取高速铁路，普速列车取普速线路；仍分不开时用“/”列出候选。线路目录里的分段（例如“京港高速线合安段”“京港高速线安九段”）在行程中统一写成整条线“京港高速线”，`lines` 写分段名称时也按整条线匹配。`line_info` 返回联络线的分析锚点及瓦片来源，锚点可能是列车不停靠的车站。
 
 | 环境变量 | 作用 |
 | --- | --- |

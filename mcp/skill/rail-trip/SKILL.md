@@ -1,6 +1,6 @@
 ---
 name: rail-trip
-description: 用 rail-planner MCP 规划国铁出行：理解出发地、目的地、时间、可乘车型或线路和优化目标，给出最快或几个可选的火车方案，附 12306 余票、候补和票价，也能找直达车的车内换座方案。也可查询指定车次的经停时刻和地图径路。用户问“怎么坐车”“几点出发能最早到”“有没有票”“能不能候补”“全程没票能不能中途换座”“这趟车走哪条线”等国内铁路出行问题时使用。
+description: 用 rail-planner MCP 规划国铁出行：理解出发地、目的地、时间、可乘车型或线路和优化目标，给出最快或几个可选的火车方案，附 12306 余票、候补和票价，也能找直达车的车内换座方案。也可查询指定车次的经停时刻和途经线路。用户问“怎么坐车”“几点出发能最早到”“有没有票”“能不能候补”“全程没票能不能中途换座”“这趟车走哪条线”等国内铁路出行问题时使用。
 ---
 
 # 铁路出行规划
@@ -13,11 +13,10 @@ rail-planner MCP 提供以下工具。参数名要和下表完全一致；客户
 | `find_stations` | 按站名片段、拼音或电报码找车站 | `keyword` | 无 |
 | `station_info` | 车站所在线路、相邻站、可换乘车站、同城车站 | `station` | 无 |
 | `line_info` | 线路类型、设计速度、站序和线路里程 | `line` | 无 |
-| `plan_trip` | 多候选站、带换乘的行程规划，附开行核验、余票、票价和经过的线路 | `date`、`origins`、`destinations` | `leaveAfter`、`leaveBefore`、`arriveBy`、`trainTypes`、`lines`、`alternatives`、`maxTransfers`、`minTransferMinutes`、`walkTransferMinutes`、`sameCityTransferMinutes`、`sameCityPairs`、`rank`、`limit`、`tickets`、`requireTickets`、`seatChange`、`verify`、`strict`、`format` |
-| `train_schedule` | 某车次的经停时刻和累计里程，可核验某天是否开行 | `train` | `date`、`format` |
-| `train_route` | 指定车次的12306径路节点、折线和cnrail线路候选 | `train`、`date` | `from`、`to`、`includeGeometry`、`format` |
+| `plan_trip` | 多候选站、带换乘的行程规划，附开行核验、余票、票价和经过的线路 | `date`、`origins`、`destinations` | `leaveAfter`、`leaveBefore`、`arriveBy`、`trainTypes`、`lines`、`via`、`alternatives`、`maxTransfers`、`minTransferMinutes`、`walkTransferMinutes`、`sameCityTransferMinutes`、`sameCityPairs`、`rank`、`limit`、`tickets`、`requireTickets`、`seatChange`、`verify`、`strict`、`format` |
+| `train_schedule` | 某车次的经停时刻、累计里程和途经线路，可核验某天是否开行 | `train` | `date`、`format` |
 | `query_tickets` | 两站间某天的 12306 余票和票价 | `from`、`to`、`date` | `trainTypes`、`departAfter`、`departBefore`、`format` |
-| `show_results` | 一次展示最终要给用户看的 `plan_trip`、`train_route`、`query_tickets` 结果，支持 MCP Apps 的客户端显示结果卡片 | `results` | `title`、`labels`、`format` |
+| `show_results` | 一次展示最终要给用户看的 `plan_trip`、`query_tickets` 结果，支持 MCP Apps 的客户端显示结果卡片 | `results` | `title`、`labels`、`format` |
 
 `plan_trip` 的调用示例：用户从前海出发去琶洲，时刻表里还没有前海湾站，所以用高德地图找到附近的深圳机场站和深圳北作候选，并带上高德算出的从前海过去的分钟数；琶洲有同名车站，分钟数为 0。
 
@@ -46,7 +45,7 @@ rail-planner MCP 提供以下工具。参数名要和下表完全一致；客户
 
 ## 2. 车型和线路
 
-车次数据以路路通时刻表为准。`plan_trip` 有两种方式表达可乘范围，可以同时用：
+车次数据以路路通时刻表为准。`plan_trip` 有三种方式表达可乘范围：`trainTypes` 可以和另外两种同时用，`lines` 和 `via` 不能同时用。
 
 - `trainTypes` 按车次字头过滤，适合“只坐高铁”“不坐普速”这类要求，范围外的车次不会出现。日常说的“高铁”“动车”泛指动车组列车，不区分字头：“只坐高铁”“只坐动车”“不坐绿皮车”都用 `trainTypes: "GTKDCS"`，把城际和市郊动车组也算进去。只有用户明确说字头或速度等级时才缩小范围，例如“只坐 G 字头”用 `"G"`，“只坐 350 的”在 2026-12-28 起用 `"G"`。
 - `lines` 是优先乘坐的线路范围，适合“坐城际过去”“可以坐高铁、广东城际、珠机城际”这类要求。每一程的每个区段都要落在其中一项内：
@@ -54,11 +53,13 @@ rail-planner MCP 提供以下工具。参数名要和下表完全一致；客户
   - `"高铁"`：高速铁路线，按线路类型判断，不是车型。用户只说“坐高铁”时用 `trainTypes`，只有在意列车走哪类线路时（如“全程走高铁线路”）才用这一项。
   - 具体线路名，例如 `"穗深城际"`、`"珠机城际"`、`"广深港高速"`。写了具体线路名时，用到这些线路的方案排在前面。用户说“坐穗深城际”时，可写 `["穗深城际", "城际"]`：既优先穗深城际，换乘段也能走其他城际线。
 
-  中国铁路地图没收录线路的区段会标为“未收录线路”：C、S 字头车次算城际，G、T 字头车次算高铁，只写具体线路名时视为在范围内。回答时要说明这些区段无法核对。
+  线路来自路路通的列车径路；没有径路的少数区段按中国铁路地图确定，确定不了的标为“未收录线路”。联络线跟随两头连接的线路判断，前后区段都在范围内时它也在范围内。“未收录线路”和中国铁路地图没有的其他路路通线路类型未知，按车次字头判断：C、S 字头车次算城际，G、T 字头车次算高铁，只写具体线路名时视为在范围内。回答时要说明“未收录线路”区段无法核对。
 
   有些线路是地图上画了、车站接口却没收录的，例如琶莲城际线；这些线路由时刻表里程核实后补入，`station_info`、`line_info` 会标出 `source`。用户追问线路来源时说明这一点。
 
   给出 `lines` 后，结果先列范围内的方案，再附上最多 `alternatives` 个（默认 2）范围外的更优方案，即出发更晚、到达更早或换乘更少的方案。这些方案的 `inScope` 为 `false`，`outside` 列出超出范围的区段，`gains` 说明它好在哪里：`arrivesEarlierMinutes` 是比同时或更晚出发的范围内方案早到的分钟数，`leavesLaterMinutes` 是比同时或更早到达的范围内方案晚出发的分钟数，`lastDeparture`、`firstArrival` 表示范围内没有这么晚出发或这么早到达的方案，`fewerTransfers` 表示比同等时间的范围内方案换乘少。范围外方案更好时，要主动告诉用户好在哪里，并说明它走了哪条线。
+
+- `via` 是途经线路，适合“中途要坐一段珠机城际”“想走沪宁城际过去”这类要求：每个方案至少有一段乘坐这条线路，其余区段不限。和 `lines` 不能同时使用；用户既要途经某线、又限定全程线路时，用 `via`，再在回答里说明各方案走的线路。
 
 “广东城际”这类按地区的说法，用 `"城际"` 加上广东省内的起讫站即可。拿不准一条线叫什么时，用 `line_info` 或 `station_info` 查。
 
@@ -107,16 +108,16 @@ rail-planner MCP 提供以下工具。参数名要和下表完全一致；客户
 - `options` 是互不被支配的方案，按 `rank` 排序。
 - `leaveAt` 是该离开出发地的时刻，`reachAt` 是到达目的地的时刻；有市内交通时间时才出现这两项。`depart`、`arrive` 是上第一趟车和下最后一趟车的时刻。
 - `rideMinutes` 从第一程开车算到最后一程到站，包含换乘时间。`totalMinutes` 从查询窗口的 `leaveAfter` 算到抵达目的地，也包含实际出发前的等待。
-- `fare` 是每程最便宜的有票席别加起来的票价。某一程没有余票时，按车内换座两段的有票席别或可候补席别计算，用了候补票价时方案的 `waitlist` 为 `true`；有一程既无票也不能候补或没查到票价时为 `null`。
+- `fare` 是每程最便宜的有票席别加起来的票价，还没开售的一程按它列出的最便宜席别计算。某一程没有余票时，按车内换座两段的有票席别或可候补席别计算，用了候补票价时方案的 `waitlist` 为 `true`；有一程既无票也不能候补或没查到票价时为 `null`。
 - `legs[].seats` 列出各席别的票价和余票，`left` 为“有”表示 20 张以上，0 表示无票，`waitlist: true` 表示这个席别可以候补。`legs[].ticketError` 说明没查到票的原因。
 - `legs[].seatChange` 是车内换座：`at` 是换座站，`parts` 是换座前后两段的时刻和余票。
 - `legs[].lines` 是这一程经过的线路，`changes` 是换乘点和等候时间，有 `walkTo` 的要出站换到另一个车站。
 - `legs[].rollingStock` 是路路通交路数据里这趟车当天的车型，可能带“重联”等编组说明；查不到时没有这个字段。
 - `unlisted` 表示 12306 未收录这个车次，开行状态只按离线时刻表判断。`window` 给出实际查询窗口，`notes` 补充核验情况或空结果时的查询条件。
 
-`plan_trip`、`query_tickets`、`train_schedule`、`train_route` 都有 `format` 参数：`json`（默认）、`markdown`、`text`。`show_results` 也有，默认 `markdown`。行程和线路的展示按第5节选用固定模板。需要补充计算时用 `json`，纯文本平台可用 `text`。
+`plan_trip`、`query_tickets`、`train_schedule` 都有 `format` 参数：`json`（默认）、`markdown`、`text`。`show_results` 也有，默认 `markdown`。行程和线路的展示按第5节选用固定模板。需要补充计算时用 `json`，纯文本平台可用 `text`。
 
-默认查询余票时，所乘区间既无余票、也不能候补的车次会被排除后重新搜索；只能候补的车次照常列出，席别标“候补”。用户明确说要有票的方案时，才设 `requireTickets: true`，这时只能候补的车次也会被排除。
+默认查询余票时，所乘区间既无余票、也不能候补的车次会被排除后重新搜索；只能候补的车次照常列出，席别标“候补”。用户明确说要有票的方案时，才设 `requireTickets: true`，这时只能候补的车次也会被排除。还没开售的车次（包括设了 `requireTickets` 时）照常列出，`saleOpens` 写着起售时间（如“8点15分起售”），回答时提醒用户开售后再买。
 
 用户明确要车内换座的方案时，才设 `seatChange: true`：直达车全程没有余票时，工具在途经站中从中间往两边找，最多试 6 个车站，前后两段都有余票的作为换座站。换乘方案不查车内换座，用户想要时设 `maxTransfers: 0`。回答时说明要买两张票、在哪一站换座，以及两段各自的席别。
 
@@ -126,25 +127,22 @@ rail-planner MCP 提供以下工具。参数名要和下表完全一致；客户
 
 ## 5. 回答
 
-行程规划和线路分析使用[展示模板](references/presentation.md)。`plan_trip`、`train_route`、`query_tickets` 的结果带 `resultId`，规划过程中的查询只用来比较和取舍，不直接展示。每次回答，包括追问、换条件重新规划和对比几种走法，只要用到这些结果，都在查询完成后调用一次 `show_results` 展示，不要自己手写行程表或车次表。用户要看两站间的车次清单时，用 `query_tickets` 的 `departAfter`、`departBefore` 圈定时段，再展示它的结果。之前查过的 `resultId` 仍可使用，对比新旧方案时一起传入。`show_results` 的用法：`results` 按展示顺序列出 `resultId`，分段规划的结果（如漠河到哈尔滨、哈尔滨到海口）一起传入，并用 `title` 写总行程，例如“漠河 → 海口”；只展示一个结果时不传 `title`。对比同一段行程的几种走法时，用 `labels` 给每个结果写小标题，例如“原方案”“少换乘”“最省钱”。支持 MCP Apps 的客户端会显示一张结果卡片，其他客户端从 `show_results` 默认返回的 Markdown 拿到排好版的表格。Pi等TUI、聊天和支持Markdown的Bot直接呈现MCP生成的Markdown表格，格式见[TUI表格范例](references/tui-examples.md)。不支持 MCP Apps、只能预览HTML文件的Desktop UI使用固定HTML模板，通过本地渲染命令生成文件。
+行程规划和线路分析使用[展示模板](references/presentation.md)。`plan_trip`、`query_tickets` 的结果带 `resultId`，规划过程中的查询只用来比较和取舍，不直接展示。每次回答，包括追问、换条件重新规划和对比几种走法，只要用到这些结果，都在查询完成后调用一次 `show_results` 展示，不要自己手写行程表或车次表。用户要看两站间的车次清单时，用 `query_tickets` 的 `departAfter`、`departBefore` 圈定时段，再展示它的结果。之前查过的 `resultId` 仍可使用，对比新旧方案时一起传入。`show_results` 的用法：`results` 按展示顺序列出 `resultId`，分段规划的结果（如漠河到哈尔滨、哈尔滨到海口）一起传入，并用 `title` 写总行程，例如“漠河 → 海口”；只展示一个结果时不传 `title`。对比同一段行程的几种走法时，用 `labels` 给每个结果写小标题，例如“原方案”“少换乘”“最省钱”。支持 MCP Apps 的客户端会显示一张结果卡片，其他客户端从 `show_results` 默认返回的 Markdown 拿到排好版的表格。Pi等TUI、聊天和支持Markdown的Bot直接呈现MCP生成的Markdown表格，格式见[TUI表格范例](references/tui-examples.md)。不支持 MCP Apps、只能预览HTML文件的Desktop UI使用固定HTML模板，通过本地渲染命令生成文件。
 
 回答里的时刻、时长、距离、票价和余票都只能来自工具返回的结果。工具没给的数字不要估算或补充，写“未查到”；也不要按自己的经验修改工具给的数字。
 
 `show_results` 的结果已经包含方案对比、分程、换乘、接驳、余票、候补和车内换座。客户端显示了结果卡片时，正文不再重复卡片内容；没有卡片的客户端把 `show_results` 返回的 Markdown 原样放进正文。表格之外只写结论、推荐理由和下面这些补充：
 
 - 推荐哪个方案、为什么。用户希望从指定时刻起算时，用 `totalMinutes` 和站到站时长之差说明实际出发前要等多久。
-- TUI 和聊天里不主动列线路、车型和区间均速，用户追问时再从 `legs[].lines`、`legs[].rollingStock` 和下节的均速算法回答。线路按顺序用“→”连接，`/` 分隔的名称是里程和车次类型都分不开的候选线路，`inferred: true` 表示按地图拓扑推断，区段端点可能是列车不停靠的车站。保留“未收录线路”区段。用户指定了线路范围时，方案超出范围的区段照常说明。
+- TUI 和聊天里不主动列线路、车型和区间均速，用户追问时再从 `legs[].lines`、`legs[].rollingStock` 和下节的均速算法回答。线路按顺序用“→”连接，区段端点可能是列车不停靠的车站或线路所（如“黄渡所”）。区段大多来自路路通列车径路。`inferred: true` 表示没有径路、按地图接轨关系推断；没有径路时两站同在几条线路上、里程和车次类型都分不开，会用 `/` 列出候选线路。保留“未收录线路”区段。用户指定了线路范围时，方案超出范围的区段照常说明。
 - 标出关键风险，例如二等座无票只剩无座、换乘时间紧、有“未收录线路”区段无法核对线路、接驳时间未含进站安检、打车时间按查询时路况计算。
 - 余票和票价是查询时的12306数据，未查余票时标明“未查余票”。时刻表来自路路通离线数据，按结果说明12306开行核验状态。
 - 用户追问某个车次或想看其他车时，用 `train_schedule` 或 `query_tickets` 补充查询，不必重新规划。
 
-### 列车径路
+### 列车途经线路
 
-- 按行车顺序用区段表列出起讫节点、线路和可核验的里程。有设计速度数据时单列“设计速度”。换线位置及线路顺序单列为换线表。表格里不放均速，用户问到时再按下节计算。
-- 用户追问少停站列车走哪条线、在哪换线或是否走某条联络线时，用 `train_route` 查该车次，`date` 填列车始发日。查询某个乘车区段时可传 `from` 和 `to`。接口找不到端点时可查全程，对照 `train_schedule` 的经停顺序。
-- `segments` 的端点来自12306地图径路，可能是只经过的车站或线路所。`lineCandidates` 是用cnrail站序或联络线拓扑匹配出的线路候选。多个名称是同区段的备选，空数组表示线路待确认。开行和经停情况继续用 `train_schedule` 核对。
-- 回答在哪换线时，优先使用 `lineChanges` 中的 `fromLine`、`toLine` 和换线区段 `from`、`to`，有 `via` 时可注明途经节点。`connector` 有名称时按「转出线路→联络线→转入线路」展示，值为 `null` 或缺省时直接写「转出线路→转入线路」，例如「达成线→高南线」。`evidence` 为 `route-polyline` 时，换线位置来自折线匹配的区段，精确到哪一股道需另有证据。
-- 需要绘图时才设置 `includeGeometry: true`。折线用于描述径路，里程和时刻表均速仍按下节的时刻表数据计算。
+- 用户追问某趟车走哪条线、在哪换线或是否走某条联络线时，用 `train_schedule` 查该车次。`lines` 按行车顺序列出区段的起讫点 `from`、`to` 和线路 `line`，端点可能是列车不停靠的车站或线路所（如“黄渡所”），相邻区段的交界就是换线位置。只问某个乘车区段时，取覆盖上下车站之间的区段。
+- 区段大多来自路路通列车径路。`inferred: true` 表示没有径路、按地图接轨关系推断，`line` 里用“/”分隔的是分不开的候选线路，“未收录线路”表示无法确定。回答时按行车顺序用“→”连接线路，例如「京沪高速线→黄渡联络线→沪宁城际线」。
 
 ### 里程和区间均速
 

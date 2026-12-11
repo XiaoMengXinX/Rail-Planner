@@ -1,12 +1,12 @@
 // Loads the lltskb timetable once per process and resolves station names against it.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {convert, rollingStockLookup, unzip} from '../lib/lltskb-db.mjs';
+import {convert, rollingStockLookup, routeLookup, unzip} from '../lib/lltskb-db.mjs';
 import {RELEASE_URL} from '../lib/release.mjs';
 import {createNetwork} from '../web/router.mjs';
 import {wasmRouter} from '../web/router-wasm.mjs';
 import {CACHE_DIR} from './cache.mjs';
-import {transferPairs} from './geogv.mjs';
+import {linesByStop, mergeSections, transferPairs} from './geogv.mjs';
 
 // The release is synced from lltskb once a day (.github/workflows/sync-lltskb.yml), so it is checked as often.
 const CHECK_INTERVAL = 86400 * 1000;
@@ -68,12 +68,13 @@ async function build({bytes, version: release}) {
   const search = await wasmRouter(network, await wasm);
   const traffic = new Array(data.stations.length).fill(0);
   for (const train of data.trains) for (const stop of train.s) traffic[stop[0]]++;
-  return new Timetable(data.version, release, network, search, byName, byCode, traffic, walks, rollingStockLookup(files));
+  return new Timetable(data.version, release, network, search, byName, byCode, traffic, walks, rollingStockLookup(files),
+    routeLookup(files));
 }
 
 class Timetable {
-  constructor(version, release, network, search, byName, byCode, traffic, walks, rollingStock) {
-    Object.assign(this, {version, release, network, search, byName, byCode, traffic, walks, rollingStock});
+  constructor(version, release, network, search, byName, byCode, traffic, walks, rollingStock, route) {
+    Object.assign(this, {version, release, network, search, byName, byCode, traffic, walks, rollingStock, route});
     this.queue = Promise.resolve();
   }
 
@@ -97,6 +98,23 @@ class Timetable {
     const run = this.queue.then(() => task(this.network));
     this.queue = run.catch(() => {});
     return run;
+  }
+
+  // The lines a train runs on from stop `board` to stop `alight` (the whole run by default), sections on one line
+  // joined. Lines are worked out stop pair by stop pair over the whole run, once per train, so a ride boarding at a
+  // station the route passes twice is matched where it boards.
+  sections(trainIndex, board = 0, alight = this.network.trains[trainIndex].s.length - 1) {
+    return mergeSections(this.stopLines(trainIndex).slice(board, alight).flat());
+  }
+
+  stopLines(trainIndex) {
+    this.lines ??= new Map();
+    if (!this.lines.has(trainIndex)) {
+      const train = this.network.trains[trainIndex];
+      this.lines.set(trainIndex, linesByStop(train.s.map(stop => this.name(stop[0])),
+        train.d === false ? undefined : train.s.map(stop => stop[3]), train.c[0], this.route(train.id)));
+    }
+    return this.lines.get(trainIndex);
   }
 
   name(id) { return this.network.stations[id][0]; }

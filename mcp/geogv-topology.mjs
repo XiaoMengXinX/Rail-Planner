@@ -3,16 +3,15 @@ const pairKey = (first, last) => `${first}\0${last}`;
 // The line a catalog section belongs to: 京港高速线合安段 and 京港高速线安九段 are both 京港高速线.
 export const lineFamily = name => name.replace(/^(.+?(?:线|铁路))[^线]+段$/, '$1');
 
-export function indexConnections(connections, includeUnanchored = false) {
+export function indexConnections(connections) {
   const pairs = new Map();
   for (const connection of connections) {
-    for (const {anchors: [first, last], contacts, track} of connection.variants ?? [connection]) {
-      if (!includeUnanchored && (!first.station || !last.station)) continue;
-      const geometry = track ?? contacts;
-      for (const [start, end, path] of [[first, last, geometry], [last, first, geometry?.toReversed()]]) {
+    for (const {anchors: [first, last]} of connection.variants ?? [connection]) {
+      if (!first.station || !last.station) continue;
+      for (const [start, end] of [[first, last], [last, first]]) {
         const key = pairKey(start.line, end.line);
         const entries = pairs.get(key) ?? [];
-        entries.push({name: connection.name ?? null, start, end, path});
+        entries.push({name: connection.name, start, end});
         pairs.set(key, entries);
       }
     }
@@ -20,14 +19,14 @@ export function indexConnections(connections, includeUnanchored = false) {
   return pairs;
 }
 
-export function onApproach(line, endpointKid, {station, towards}) {
+function onApproach(line, endpointKid, {station, towards}) {
   const anchor = line.stations.findIndex(([name]) => name === station);
   const direction = line.stations.findIndex(([name]) => name === towards);
   const endpoint = line.stations.findIndex(([, , kid]) => kid === endpointKid);
   return anchor >= 0 && direction >= 0 && endpoint >= 0 && (endpoint - anchor) * (direction - anchor) >= 0;
 }
 
-export const connectionsBetween = (index, first, last) => index.get(pairKey(first, last)) ?? [];
+const connectionsBetween = (index, first, last) => index.get(pairKey(first, last)) ?? [];
 
 // Sections of a ride between two stations that share no line, when the mileage fits exactly one way across: a
 // junction at the end of either line or a named connecting line, or failing those, a station both lines pass
