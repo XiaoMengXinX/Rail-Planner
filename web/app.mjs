@@ -296,7 +296,7 @@ function queued(url) {
   return request;
 }
 
-// Calendars and fares are kept for the rest of the day they were fetched on.
+// Calendars and left tickets are kept for the rest of the day they were fetched on.
 async function requestCalendar(code, date) {
   const key = `calendar:${code}`;
   const cached = await store.get(key);
