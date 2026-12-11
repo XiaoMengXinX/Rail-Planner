@@ -114,7 +114,7 @@ rail-planner MCP 提供以下工具。参数名要和下表完全一致；客户
 - `legs[].rollingStock` 是路路通交路数据里这趟车当天的车型，可能带“重联”等编组说明；查不到时没有这个字段。
 - `unlisted` 表示 12306 未收录这个车次，开行状态只按离线时刻表判断。`window` 给出实际查询窗口，`notes` 补充核验情况或空结果时的查询条件。
 
-`plan_trip`、`query_tickets`、`train_schedule`、`train_route` 都有 `format` 参数：`json`（默认）、`markdown`、`text`。行程和线路的展示按第5节选用固定模板。需要补充计算时用 `json`，纯文本平台可用 `text`。
+`plan_trip`、`query_tickets`、`train_schedule`、`train_route` 都有 `format` 参数：`json`（默认）、`markdown`、`text`。`show_results` 也有，默认 `markdown`。行程和线路的展示按第5节选用固定模板。需要补充计算时用 `json`，纯文本平台可用 `text`。
 
 默认查询余票时，所乘区间既无余票、也不能候补的车次会被排除后重新搜索；只能候补的车次照常列出，席别标“候补”。用户明确说要有票的方案时，才设 `requireTickets: true`，这时只能候补的车次也会被排除。
 
@@ -126,11 +126,11 @@ rail-planner MCP 提供以下工具。参数名要和下表完全一致；客户
 
 ## 5. 回答
 
-行程规划和线路分析使用[展示模板](references/presentation.md)。`plan_trip`、`train_route`、`query_tickets` 的结果带 `resultId`，规划过程中的查询只用来比较和取舍，不直接展示。每次回答，包括追问、换条件重新规划和对比几种走法，只要用到这些结果，都在查询完成后调用一次 `show_results` 展示，不要自己手写行程表或车次表。用户要看两站间的车次清单时，用 `query_tickets` 的 `departAfter`、`departBefore` 圈定时段，再展示它的结果。之前查过的 `resultId` 仍可使用，对比新旧方案时一起传入。`show_results` 的用法：`results` 按展示顺序列出 `resultId`，分段规划的结果（如漠河到哈尔滨、哈尔滨到海口）一起传入，并用 `title` 写总行程，例如“漠河 → 海口”；只展示一个结果时不传 `title`。对比同一段行程的几种走法时，用 `labels` 给每个结果写小标题，例如“原方案”“少换乘”“最省钱”。支持 MCP Apps 的客户端会显示一张结果卡片，其他客户端用 `format: "markdown"` 拿到排好版的表格。Pi等TUI、聊天和支持Markdown的Bot直接呈现MCP生成的Markdown表格，格式见[TUI表格范例](references/tui-examples.md)。不支持 MCP Apps、只能预览HTML文件的Desktop UI使用固定HTML模板，通过本地渲染命令生成文件。
+行程规划和线路分析使用[展示模板](references/presentation.md)。`plan_trip`、`train_route`、`query_tickets` 的结果带 `resultId`，规划过程中的查询只用来比较和取舍，不直接展示。每次回答，包括追问、换条件重新规划和对比几种走法，只要用到这些结果，都在查询完成后调用一次 `show_results` 展示，不要自己手写行程表或车次表。用户要看两站间的车次清单时，用 `query_tickets` 的 `departAfter`、`departBefore` 圈定时段，再展示它的结果。之前查过的 `resultId` 仍可使用，对比新旧方案时一起传入。`show_results` 的用法：`results` 按展示顺序列出 `resultId`，分段规划的结果（如漠河到哈尔滨、哈尔滨到海口）一起传入，并用 `title` 写总行程，例如“漠河 → 海口”；只展示一个结果时不传 `title`。对比同一段行程的几种走法时，用 `labels` 给每个结果写小标题，例如“原方案”“少换乘”“最省钱”。支持 MCP Apps 的客户端会显示一张结果卡片，其他客户端从 `show_results` 默认返回的 Markdown 拿到排好版的表格。Pi等TUI、聊天和支持Markdown的Bot直接呈现MCP生成的Markdown表格，格式见[TUI表格范例](references/tui-examples.md)。不支持 MCP Apps、只能预览HTML文件的Desktop UI使用固定HTML模板，通过本地渲染命令生成文件。
 
 回答里的时刻、时长、距离、票价和余票都只能来自工具返回的结果。工具没给的数字不要估算或补充，写“未查到”；也不要按自己的经验修改工具给的数字。
 
-`show_results` 生成的卡片和表格已经包含方案对比、分程、换乘、接驳、余票、候补和车内换座，回答正文不再重复这些内容，只写结论、推荐理由和下面这些补充：
+`show_results` 的结果已经包含方案对比、分程、换乘、接驳、余票、候补和车内换座。客户端显示了结果卡片时，正文不再重复卡片内容；没有卡片的客户端把 `show_results` 返回的 Markdown 原样放进正文。表格之外只写结论、推荐理由和下面这些补充：
 
 - 推荐哪个方案、为什么。用户希望从指定时刻起算时，用 `totalMinutes` 和站到站时长之差说明实际出发前要等多久。
 - TUI 和聊天里不主动列线路、车型和区间均速，用户追问时再从 `legs[].lines`、`legs[].rollingStock` 和下节的均速算法回答。线路按顺序用“→”连接，`/` 分隔的名称是里程和车次类型都分不开的候选线路，`inferred: true` 表示按地图拓扑推断，区段端点可能是列车不停靠的车站。保留“未收录线路”区段。用户指定了线路范围时，方案超出范围的区段照常说明。

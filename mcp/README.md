@@ -37,9 +37,9 @@ rail-planner MCP 是为 AI 助手提供国铁出行规划能力的 MCP 服务，
 - `trainTypes` 按车次字头过滤。
 - `lines` 是优先的线路范围，可写“城际”“高铁”或具体线路名。结果先列范围内的方案，再附上范围外但出发更晚、到达更早或换乘更少的方案，并注明超出范围的区段。中国铁路地图没收录线路的区段标为“未收录线路”。
 
-`plan_trip`、`query_tickets`、`train_schedule`、`train_route` 的 `format` 参数可选 `json`、`markdown`、`text`。选后两种时，文本内容是排好版的结果，`structuredContent` 里仍有完整的结构化数据，方便接入聊天机器人。
+`plan_trip`、`query_tickets`、`train_schedule`、`train_route` 的 `format` 参数可选 `json`、`markdown`、`text`，默认 `json`；`show_results` 默认 `markdown`。选后两种时，文本内容是排好版的结果，`structuredContent` 里仍有完整的结构化数据，方便接入聊天机器人。
 
-Desktop客户端可将 `plan_trip`、`train_route`、`query_tickets` 或 `show_results` 的结果传入 `node mcp/render-result.mjs <plan|route|tickets|results> html`，生成可离线预览的HTML。TUI直接用 `format: "markdown"`。两端共用表格定义，使用方式见[展示模板](skill/rail-trip/references/presentation.md)。
+Desktop客户端可将 `plan_trip`、`train_route`、`query_tickets` 或 `show_results` 的结果传入 `node mcp/render-result.mjs <plan|route|tickets|results> html`，生成可离线预览的HTML。TUI直接用 `show_results` 默认返回的 Markdown。两端共用表格定义，使用方式见[展示模板](skill/rail-trip/references/presentation.md)。
 
 `train_route` 传入车次 `train` 和列车始发日 `date`，可用 `from`、`to` 按12306径路节点名称截取区段。`segments` 按12306的 `index` 排序，端点可以是列车不停靠的车站或线路所。`lineCandidates` 来自cnrail的站序和联络线接轨数据，空数组表示线路待确认。设 `includeGeometry: true` 可取得12306原始坐标折线，供绘图使用。结果按车次和始发日在进程内缓存5分钟，`plan_trip` 的搜索过程独立运行。
 

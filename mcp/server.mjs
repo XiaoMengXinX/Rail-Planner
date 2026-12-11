@@ -31,7 +31,8 @@ const server = new McpServer({name: 'rail-planner', version: '0.1.0'}, {
     + RENUMBERING_RULES,
 });
 
-const format = z.enum(['json', 'markdown', 'text']).default('json')
+// Searches default to JSON, which the AI compares; show_results to Markdown, which a client without MCP Apps shows.
+const format = fallback => z.enum(['json', 'markdown', 'text']).default(fallback)
   .describe('文本内容的格式。json：结构化数据；markdown：带表格的 Markdown；text：纯文本，适合不渲染 Markdown 的聊天机器人。structuredContent 始终是结构化数据');
 
 // Hosts that support MCP Apps draw a card for every call of a tool with a view, so only show_results has one: the
@@ -54,7 +55,7 @@ function keep(kind, result) {
 
 // `render` names a renderer in format.mjs; tools with one take a `format` parameter.
 function tool(name, description, inputSchema, handler, render) {
-  const schema = render ? {...inputSchema, format} : inputSchema;
+  const schema = render ? {...inputSchema, format: format(VIEWS.has(render) ? 'markdown' : 'json')} : inputSchema;
   const _meta = VIEWS.has(render) ? {ui: {resourceUri: VIEW_URI}, 'openai/outputTemplate': VIEW_URI} : undefined;
   server.registerTool(name, {description, inputSchema: schema, annotations: {readOnlyHint: true, openWorldHint: true}, _meta}, async input => {
     try {
