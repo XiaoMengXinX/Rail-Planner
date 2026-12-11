@@ -119,6 +119,8 @@ class Timetable {
 
   name(id) { return this.network.stations[id][0]; }
   telecode(id) { return this.network.stations[id][3] || null; }
+  // The 12306 city a station belongs to, which left-ticket queries widen to; the station itself when 12306 gives none.
+  city(id) { return this.network.stations[id][4] || this.telecode(id); }
 
   // Exact station name (a trailing 站 is ignored) or 12306 telecode.
   resolve(text) {

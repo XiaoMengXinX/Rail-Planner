@@ -1,7 +1,7 @@
 // Door-to-door trip planning over the rail-planner router: several candidate stations at each end, a set of
 // non-dominated options in a departure window, then fares, left tickets and line names for the best ones.
 import {expandResult} from '../web/router.mjs';
-import {installCalendar} from '../web/verified-search.mjs';
+import {installCalendar, runsByTickets} from '../web/verified-search.mjs';
 import {addDays, formatTime} from '../web/dates.mjs';
 import {mapLimited} from './cache.mjs';
 import {onNamedLine, outsideSections} from './geogv.mjs';
@@ -110,10 +110,10 @@ function planSearch(timetable, scope, outsideByPair, checks) {
 }
 
 // What 12306 says about options found offline, asked only of the options about to be shown. With `verify` every
-// train must run on its day by the 12306 calendar (a train 12306 does not list runs by the offline rules unless
-// `strict`), and with tickets every leg must be bookable. What it learns is installed on the network for the next
-// offline searches: calendars leave out the days a train does not run, a day 12306 cannot confirm counts as one it
-// does not run, and a sold-out train is left out of the searches named by the option's `pairs` (station pair and
+// train must run on its day: by its tickets when 12306 sells the leg or marks the train stopped, else by the 12306
+// calendar (a train 12306 does not list runs by the offline rules unless `strict`). With tickets every leg must be
+// bookable. What it learns is installed on the network for the next offline searches: calendars leave out the days a
+// train does not run, a day stopped by its tickets or that 12306 cannot confirm counts as one it does not run, and a sold-out train is left out of the searches named by the option's `pairs` (station pair and
 // transfer limit), where it was found.
 function checker(timetable, request, notes) {
   const calendars = new Map(), ruledOut = new Map(), pending = new Map(), soldOut = new Map();
@@ -142,6 +142,17 @@ function checker(timetable, request, notes) {
       if (request.verify) {
         for (const leg of option.result.legs) {
           const code = leg.codes[0], date = addDays(request.date, leg.originDay).replaceAll('-', '');
+          if (request.tickets) {
+            // The calendar goes by code alone (G98 also names an MTR train that never runs).
+            const tickets = await sectionTickets(timetable, request, leg);
+            const runs = runsByTickets(tickets.error ? null : tickets);
+            if (runs === false) {
+              stopped++;
+              ruleOut(code, date);
+              return null;
+            }
+            if (runs) continue;
+          }
           let calendar;
           try {
             calendar = await calendarOf(code, date);
@@ -184,14 +195,16 @@ function checker(timetable, request, notes) {
   };
 }
 
-// Left tickets for one plan: each station pair and date is asked once, so a lookup that failed on both of
-// leftTickets' sources is not asked again by the checks, the seat changes or the options described.
-function ticketLookup() {
+// Left tickets between two stations (ids) for one plan: each pair of 12306 cities and date is asked once, as one
+// answer covers every pair of their stations, so a lookup that failed on both of leftTickets' sources is not asked
+// again by the checks, the seat changes or the options described.
+function ticketLookup(timetable) {
   const asked = new Map();
-  return (from, to, date) => {
-    const key = `${from}-${to}-${date}`;
-    if (!asked.has(key)) asked.set(key, leftTickets(from, to, date));
-    return asked.get(key);
+  return async (fromId, toId, date) => {
+    const from = timetable.telecode(fromId), to = timetable.telecode(toId), cities = [timetable.city(fromId), timetable.city(toId)];
+    const key = `${cities.join('-')}-${date}`;
+    if (!asked.has(key)) asked.set(key, leftTickets(from, to, date, cities));
+    return (await asked.get(key))[`${from}-${to}`] ?? {};
   };
 }
 
@@ -266,7 +279,7 @@ async function collect(timetable, request, search, notes) {
 // that leave later, arrive earlier or change less than every option within. With `via`, every option rides that
 // line on some leg.
 export async function planTrip(timetable, input) {
-  const request = {...input, leftTickets: ticketLookup()};
+  const request = {...input, leftTickets: ticketLookup(timetable)};
   const notes = new Set();
   if (!request.verify) notes.add('未经 12306 开行日历核验，开行情况只按离线时刻表判断，停运车次可能混入');
   const chosen = request.via ? await viaChoice(timetable, request, notes) : await searchChoice(timetable, request, notes);
@@ -435,7 +448,7 @@ async function sectionTickets(timetable, request, leg, start = 0, end = leg.stop
   if (!from || !to) return {error: '车站缺少 12306 电报码，无法查询余票'};
   try {
     const departure = start ? board.departure : leg.departure;
-    const trains = await request.leftTickets(from, to, addDays(request.date, Math.floor(departure / DAY)));
+    const trains = await request.leftTickets(board.stationId, leg.stops[end].stationId, addDays(request.date, Math.floor(departure / DAY)));
     const match = trains[board.code] ?? leg.codes.map(other => trains[other]).find(Boolean);
     return match ?? {error: '12306 在该区间未返回此车次（可能不售此区间或已停售）'};
   } catch (error) {

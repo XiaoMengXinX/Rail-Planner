@@ -124,7 +124,7 @@ tool('plan_trip',
   '规划两地间的火车行程，可换乘。每个候选出发站、到达站可带市内交通时间，工具按门到门时间比较。'
   + '在出发时间窗口内找出互不被支配的方案（不存在出发更晚且到达更早的方案），附 12306 余票和各席别票价，以及每程经过的线路。'
   + '给出 lines 时，先列线路范围内的方案，再附上范围外但出发更晚、到达更早或换乘更少的方案（inScope 为 false，outside 说明超出的区段）。'
-  + '默认按 12306 开行日历核验。方案时刻为出行当天的 HH:MM，(+1) 表示次日。结果中的 window 给出实际查询窗口。',
+  + '默认用 12306 余票和开行日历核验开行。方案时刻为出行当天的 HH:MM，(+1) 表示次日。结果中的 window 给出实际查询窗口。',
   {
     date: isoDate.describe('出发日期 YYYY-MM-DD，限今天起 14 天内'),
     origins: endpoint('从出发地到该站的时间').describe('候选出发站，最多 6 个'),
@@ -161,7 +161,7 @@ tool('plan_trip',
       + '查不到余票的区段（如超出预售期）和还没开售的车次（带 saleOpens）不排除。打开时会查询余票并附在结果中'),
     seatChange: z.boolean().default(false).describe('车内换座，用户明确要这种方案时才打开：直达车全程没有余票时，'
       + `在途经站中从中间往两边找最多 ${SEAT_CHANGE_STOPS} 个车站，前后两段都有余票的作为换座站，写在该程的 seatChange。换乘方案不查。打开时会查询余票`),
-    verify: z.boolean().default(true).describe('用 12306 开行日历核验每趟车当天是否开行。关闭后只按离线时刻表判断，'
+    verify: z.boolean().default(true).describe('核验每趟车当天是否开行。查询余票时优先采用余票状态，状态无法确认时查开行日历；只开启 verify 时仅查开行日历。关闭后只按离线时刻表判断，'
       + '停运车次可能混入；同时关闭 tickets、requireTickets 和 seatChange 时完全不访问 12306'),
   },
   async input => {
@@ -297,7 +297,7 @@ tool('query_tickets', '查询 12306 两站之间某天的余票和各席别票�
     const t = await timetable();
     const [a, b] = [t.resolve(from), t.resolve(to)];
     if (!t.telecode(a) || !t.telecode(b)) throw new Error('车站缺少 12306 电报码，无法查询余票');
-    const trains = await leftTickets(t.telecode(a), t.telecode(b), date);
+    const trains = (await leftTickets(t.telecode(a), t.telecode(b), date, [t.city(a), t.city(b)]))[`${t.telecode(a)}-${t.telecode(b)}`] ?? {};
     const kind = code => TRAIN_TYPES.includes(code[0]) && /\D/.test(code[0]) ? code[0] : 'O';
     return {from: t.name(a), to: t.name(b), date, trains: Object.entries(trains)
       .filter(([code, train]) => (!types || types.includes(kind(code)))

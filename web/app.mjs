@@ -26,7 +26,7 @@ if (BOTID) {
       {path: '/api/version', method: 'GET'},
       {path: '/api/database', method: 'GET'},
       {path: '/api/service-calendar', method: 'GET'},
-      {path: '/api/fares', method: 'GET'},
+      {path: '/api/tickets', method: 'GET'},
     ],
   });
 }
@@ -308,13 +308,24 @@ async function requestCalendar(code, date) {
   return result;
 }
 
-async function requestFares(from, to, date) {
-  const key = `fares:${from}:${to}:${date}`;
-  const cached = await store.get(key);
-  if (cached?.checkedOn === today) return cached.fares;
-  const {fares} = await queued(`/api/fares?${new URLSearchParams({from, to, date})}`);
-  await store.set(key, {fares, checkedOn: today});
-  return fares;
+// 12306 answers a left-ticket query for every pair of stations of the two stations' cities, so one answer, kept by
+// city pair, serves them all. The trains of the pair asked for by code, or null outside the presale period.
+const ticketAnswers = new Map();
+async function requestTickets(from, to, date, cities) {
+  if (date < today || date > addDays(today, BOOKABLE_DAYS)) return null;
+  const key = `tickets:${cities.join(':')}:${date}`;
+  if (!ticketAnswers.has(key)) {
+    const answer = (async () => {
+      const cached = await store.get(key);
+      if (cached?.checkedOn === today) return cached.pairs;
+      const {pairs} = await queued(`/api/tickets?${new URLSearchParams({from, to, date})}`);
+      await store.set(key, {pairs, checkedOn: today});
+      return pairs;
+    })();
+    ticketAnswers.set(key, answer);
+    answer.catch(() => ticketAnswers.delete(key));
+  }
+  return (await ticketAnswers.get(key))[`${from}-${to}`] ?? {};
 }
 
 async function downloadDatabase(version) {
@@ -391,10 +402,11 @@ function boot() {
   const current = worker = new Worker('./worker.js', {type: 'module'});
   current.onmessage = ({data}) => {
     if (current !== worker) return;
-    if (data.type !== 'calendar') return handleMessage(data);
-    requestCalendar(data.code, data.date).then(
-      result => current.postMessage({type: 'calendar', id: data.id, result}),
-      error => current.postMessage({type: 'calendar', id: data.id, error: error.message}),
+    if (data.type !== 'calendar' && data.type !== 'tickets') return handleMessage(data);
+    const request = data.type === 'calendar' ? requestCalendar(data.code, data.date) : requestTickets(data.from, data.to, data.date, data.cities);
+    request.then(
+      result => current.postMessage({type: data.type, id: data.id, result}),
+      error => current.postMessage({type: data.type, id: data.id, error: error.message}),
     );
   };
   current.onerror = () => { if (current === worker) loadFailed(); };
@@ -441,7 +453,7 @@ function handleMessage(data) {
   } else if (data.id !== requestId) {
     if (data.type === 'error' && data.id == null) loadFailed();
   } else if (data.type === 'progress') {
-    $('progress-text').textContent = data.stage === 'verifying' ? '正在核验开行日历' : `已排除 ${data.rejected} 个班次，正在重新搜索`;
+    $('progress-text').textContent = data.stage === 'verifying' ? '正在核验开行' : `已排除 ${data.rejected} 个班次，正在重新搜索`;
   } else if (data.type === 'result') {
     setPhase('idle');
     lastResult = data.result;
@@ -752,13 +764,15 @@ function bindSettings() {
 
 const price = value => `¥${Math.round(value * 10) / 10}`;
 
-// Fares come from 12306 left-ticket data for the boarding date; trains 12306 does not list have none.
+// The cheapest seat of a leg, from 12306 left-ticket data for the boarding date, mostly already fetched to verify the
+// train runs; trains 12306 does not list have none.
 async function legFare(query, leg) {
   if (leg.unlisted) return null;
-  const [from, to] = [leg.stops[0], leg.stops.at(-1)].map(stop => stations[stop.stationId][3]);
-  if (!from || !to) return null;
-  const fares = await requestFares(from, to, addDays(query.date, Math.floor(leg.departure / DAY)));
-  return fares[leg.stops[0].code] ?? leg.codes.map(code => fares[code]).find(Boolean) ?? null;
+  const [from, to] = [leg.stops[0], leg.stops.at(-1)].map(stop => stations[stop.stationId]);
+  if (!from[3] || !to[3]) return null;
+  const trains = await requestTickets(from[3], to[3], addDays(query.date, Math.floor(leg.departure / DAY)), [from[4] || from[3], to[4] || to[3]]);
+  const seats = (trains?.[leg.stops[0].code] ?? leg.codes.map(code => trains?.[code]).find(Boolean))?.seats ?? [];
+  return seats.reduce((cheapest, {seat, price}) => !cheapest || price < cheapest.price ? {seat, price} : cheapest, null);
 }
 
 // One entry per leg of the shown result: the fare, null when 12306 has none, undefined until it arrives.
@@ -805,7 +819,7 @@ function render(query, result) {
   const unlisted = result.legs.filter(leg => leg.unlisted).map(leg => leg.codes[0]);
   const status = unlisted.length
     ? `<span class="unverified">${icon('info')}${escapeHtml(unlisted.join('、'))} 未经 12306 核验</span>`
-    : `<span class="verified">${icon('check')}开行日历已核验</span>`;
+    : `<span class="verified">${icon('check')}开行已核验</span>`;
   resultBox.innerHTML = `
     <mdui-card variant="filled" class="summary">
       <strong>${clock(result.departure, base)} – ${clock(result.arrival, base)}</strong>
@@ -821,5 +835,7 @@ function render(query, result) {
 
 modeGroup.value = mode;
 store.prune('calendar:', entry => entry.checkedOn === today);
-store.prune('fares:', entry => entry.checkedOn === today);
+store.prune('tickets:', entry => entry.checkedOn === today);
+// Fares were kept per station pair before left tickets were kept per city pair.
+store.prune('fares:', () => false);
 boot();

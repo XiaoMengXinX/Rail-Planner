@@ -30,12 +30,14 @@ async function instantiate() {
   wasm.dealloc(pointer, seed.length);
   return {
     prepare: (from, to, date) => call(wasm.prepare, `${from}|${to}|${date}`, Date.now()),
-    parse: (from, to, response, body) => call(wasm.parse, `${from}|${to}|${JSON.stringify([...response.headers])}\n${body}`),
+    parse: (response, body) => call(wasm.parse, `${JSON.stringify([...response.headers])}\n${body}`),
   };
 }
 
-// Trains by code: departure, arrival, duration, status, bookable and seats ({seat, price, left, waitlist?}); `left`
-// is 有 above 20. `from` and `to` must be telecodes and `date` an ISO date inside the presale period.
+// Trains by "FROM-TO" telecodes and then train code, for every pair of stations of the two ends' cities, as
+// parseLeftTickets in lib/fares.mjs gives them: departure, arrival, duration, status, bookable and seats ({seat, price,
+// left, waitlist?}); `left` is 有 above 20. `from` and `to` must be telecodes and `date` an ISO date inside the
+// presale period.
 export async function fetchLeftTickets(from, to, date) {
   gateway ??= instantiate();
   const {prepare, parse} = await gateway;
@@ -50,9 +52,9 @@ export async function fetchLeftTickets(from, to, date) {
       if (split > 0) cookies.set(pair.slice(0, split).trim(), pair.slice(split + 1).trim());
     }
     if (!response.ok) throw new Error(`12306 余票请求失败（${response.status}）`);
-    const answer = parse(from, to, response, await response.text());
+    const answer = parse(response, await response.text());
     if (answer.error) throw new Error(answer.error);
-    if (!answer.retry) return answer.trains;
+    if (!answer.retry) return answer.pairs;
   }
   throw new Error('12306 余票查询失败');
 }

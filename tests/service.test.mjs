@@ -110,13 +110,45 @@ test('a train 12306 does not list follows offline rules unless verification is s
   assert.equal(strict.verification.unlistedRejected,1);assert.equal(strict.verification.rejected,0);
 });
 
-test('cheapest seat per train is read from left-ticket rows of the exact station pair',async()=>{
-  const {parseFares,parseLeftTickets}=await import('../lib/fares.mjs');
-  const payload=JSON.parse(fs.readFileSync(new URL('./fixtures/left-ticket.json',import.meta.url)));
-  assert.deepEqual(parseFares(payload,'DBN','LFN'),{G868:{seat:'二等座',price:40},D5852:{seat:'二等座',price:41}});
-  assert.deepEqual(parseLeftTickets(payload,'DBN','LFN').D5852,{departure:'11:33',arrival:'12:23',duration:'00:50',status:'预订',bookable:true,
+test('a train on sale runs whatever its calendar says, and one 12306 marks stopped does not',async()=>{
+  // G98 also names an MTR train that never runs, and the calendar goes by code alone.
+  const source=()=>createNetwork({stations:[['A','','','AAA','1'],['B','','','BBB','2'],['C','','','CCC','3']],rules:[[1,1]],trains:[
+    train(1,['G98'],[stop(0,420,420,0),stop(2,600,-1,100)]),train(2,['G2'],[stop(0,480,480,0),stop(2,700,-1,100)])]});
+  const fetchCalendar=async(code,date)=>({code,days:{[date]:code==='G98'?'0':'1'}});
+  const asked=[];
+  const onSale=await searchVerified(source(),query,{fetchCalendar,fetchTickets:async(from,to,date,cities)=>{
+    asked.push([from,to,date,cities]);return {G98:{status:'预订'},G2:{status:'预订'}};
+  }});
+  assert.equal(onSale.legs[0].name,'G98');assert.equal(onSale.verification.rejected,0);
+  assert.deepEqual(asked[0],['AAA','CCC','2026-10-28',['1','3']]);
+  const stopped=await searchVerified(source(),query,{fetchCalendar,fetchTickets:async()=>({G98:{status:'列车停运'},G2:{status:'预订'}})});
+  assert.equal(stopped.legs[0].name,'G2');assert.equal(stopped.verification.rejected,1);
+  const unknown=await searchVerified(source(),query,{fetchCalendar,fetchTickets:async()=>null});
+  assert.equal(unknown.legs[0].name,'G2');
+});
+
+test('a calendar fetched for the next day preserves a stop confirmed by tickets',async()=>{
+  const network=createNetwork({stations:[['A','','','AAA'],['B','','','BBB'],['C','','','CCC']],rules:[[1,1]],trains:[
+    train(1,['G98'],[stop(0,1400,1400,0),stop(1,1430,-1,100)],{f:20261028,t:20261028}),
+    train(2,['G98'],[stop(1,20,20,0),stop(2,50,-1,100)],{f:20261029,t:20261029}),
+  ]});
+  const overnight={...query,arrivalDate:'2026-10-29'};
+  assert.equal(searchWindow(network,overnight).found,true);
+  const result=await searchVerified(network,overnight,{
+    fetchTickets:async from=>from==='AAA'?{G98:{status:'列车停运'}}:null,
+    fetchCalendar:async code=>({code,days:{20261028:'1',20261029:'1'}}),
+  });
+  assert.equal(result.found,false);
+  assert.equal(result.verification.rejected,1);
+});
+
+test('left-ticket rows are kept by the station pairs 12306 widens a query to',async()=>{
+  const {parseLeftTickets}=await import('../lib/fares.mjs');
+  const pairs=parseLeftTickets(JSON.parse(fs.readFileSync(new URL('./fixtures/left-ticket.json',import.meta.url))));
+  assert.deepEqual(Object.keys(pairs).sort(),['DBN-LFN','HSN-WCN']);
+  assert.deepEqual(pairs['DBN-LFN'].D5852,{departure:'11:33',arrival:'12:23',duration:'00:50',status:'预订',bookable:true,
     seats:[{seat:'二等座',price:41,left:'有'},{seat:'一等座',price:65,left:15},{seat:'无座',price:41,left:'有'}]});
   const standing={status:true,data:{result:[['','','','K1','','','AAA','BBB',...Array(31).fill(''),'1005000300W005003000'].join('|')]}};
-  assert.deepEqual(parseFares(standing,'AAA','BBB'),{K1:{seat:'硬座',price:50}});
-  assert.throws(()=>parseFares({status:false},'AAA','BBB'),/未返回/);
+  assert.deepEqual(parseLeftTickets(standing)['AAA-BBB'].K1.seats,[{seat:'硬座',price:50,left:'有'},{seat:'无座',price:50,left:0}]);
+  assert.throws(()=>parseLeftTickets({status:false}),/未返回/);
 });

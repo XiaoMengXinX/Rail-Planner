@@ -40,10 +40,12 @@ export function checkQueryDate(date) {
   if (date < today() || date > last) throw new Error(`12306 只能查询今天（${today()}）起 ${QUERY_DAYS} 天内、到 ${last} 为止的车次，${date} 不在范围内`);
 }
 
-// Left tickets between two telecodes on an ISO date, shared for a few minutes between legs and tool calls.
-export async function leftTickets(from, to, date) {
+// Left tickets on an ISO date asked between two telecodes, for every pair of stations of their two 12306 cities
+// (`cities`, Timetable.city): 12306 widens a query to those stations, so one answer serves every pair between the
+// cities, shared for a few minutes between legs and tool calls. Trains by "FROM-TO" telecodes and then code.
+export async function leftTickets(from, to, date, cities) {
   checkQueryDate(date);
-  const key = `${from}-${to}-${date}`;
+  const key = `${cities.join('-')}-${date}`;
   const cached = tickets.get(key);
   if (cached && Date.now() - cached.at < TICKET_TTL) return cached.result;
   const result = fetchTickets(from, to, date);
@@ -61,12 +63,13 @@ const presale = train => !train.bookable && train.status.endsWith('起售')
 // tickets.mjs first; the web query, which retries on its own, when it fails. The failure goes to stderr, which MCP
 // clients keep in their logs, so a tickets.wasm that stops working shows there.
 async function fetchTickets(from, to, date) {
-  let trains;
+  let pairs;
   try {
-    trains = await fetchAppTickets(from, to, date);
+    pairs = await fetchAppTickets(from, to, date);
   } catch (error) {
     console.error(`Left tickets ${from}-${to} ${date} fall back to the web query: ${error.message}`);
-    trains = await fetchWebTickets(from, to, date);
+    pairs = await fetchWebTickets(from, to, date);
   }
-  return Object.fromEntries(Object.entries(trains).map(([code, train]) => [code, presale(train)]));
+  return Object.fromEntries(Object.entries(pairs).map(([pair, trains]) =>
+    [pair, Object.fromEntries(Object.entries(trains).map(([code, train]) => [code, presale(train)]))]));
 }

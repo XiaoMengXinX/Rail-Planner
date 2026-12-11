@@ -1,4 +1,4 @@
-import {fetchFares} from '../lib/fares.mjs';
+import {fetchLeftTickets} from '../lib/fares.mjs';
 import {fetchServiceCalendar} from '../lib/service-calendar.mjs';
 
 // Makes the two 12306 lookups for the Vercel functions, whose outbound addresses 12306 often refuses.
@@ -11,7 +11,7 @@ export default {
     const {pathname, searchParams: params} = new URL(request.url);
     try {
       if (pathname === '/service-calendar') return Response.json(await fetchServiceCalendar(params.get('code'), params.get('date')));
-      if (pathname === '/fares') return Response.json({fares: await fetchFares(params.get('from'), params.get('to'), params.get('date'))});
+      if (pathname === '/tickets') return Response.json({pairs: await fetchLeftTickets(params.get('from'), params.get('to'), params.get('date'))});
       return Response.json({error: '未知接口'}, {status: 404});
     } catch (error) {
       return Response.json({error: error.message}, {status: 502});

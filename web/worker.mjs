@@ -5,16 +5,18 @@ import {wasmRouter} from './router-wasm.mjs';
 
 let network;
 let search;
-let calendarId = 0;
-const calendarRequests = new Map();
+let requestId = 0;
+const requests = new Map();
 
 // Network requests run on the main thread, where BotID attaches its verification headers.
-function fetchCalendar(code, date) {
+function ask(type, params) {
   return new Promise((resolve, reject) => {
-    calendarRequests.set(++calendarId, {resolve, reject});
-    postMessage({type: 'calendar', id: calendarId, code, date});
+    requests.set(++requestId, {resolve, reject});
+    postMessage({type, id: requestId, ...params});
   });
 }
+const fetchCalendar = (code, date) => ask('calendar', {code, date});
+const fetchTickets = (from, to, date, cities) => ask('tickets', {from, to, date, cities});
 
 async function load(buffer) {
   const router = fetch(new URL('./router.wasm', import.meta.url)).then(response => response.arrayBuffer());
@@ -27,9 +29,9 @@ async function load(buffer) {
 }
 
 onmessage = async ({data}) => {
-  if (data.type === 'calendar') {
-    const request = calendarRequests.get(data.id);
-    calendarRequests.delete(data.id);
+  if (data.type === 'calendar' || data.type === 'tickets') {
+    const request = requests.get(data.id);
+    requests.delete(data.id);
     if (data.error) request.reject(new Error(data.error));
     else request.resolve(data.result);
     return;
@@ -37,7 +39,7 @@ onmessage = async ({data}) => {
   try {
     if (data.type === 'load') await load(data.buffer);
     else {
-      const options = {fetchCalendar, search, onProgress: progress => postMessage({type: 'progress', id: data.id, ...progress})};
+      const options = {fetchCalendar, fetchTickets, search, onProgress: progress => postMessage({type: 'progress', id: data.id, ...progress})};
       const result = data.plan
         ? await verifyPlan(network, data.query, data.plan, options)
         : await searchVerified(network, data.query, options);
