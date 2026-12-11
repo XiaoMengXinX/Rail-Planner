@@ -163,9 +163,10 @@ fn heap_pop<T: Copy>(items: &mut Vec<T>, compare: impl Fn(&T, &T) -> f64) -> Opt
 }
 
 fn move_cost(city_transfer: i32, pairs: &[(u32, u32, Option<i32>)], from: u32, to: u32) -> Option<i32> {
-    match pairs.iter().find(|p| p.0 == from && p.1 == to) {
-        Some(p) => p.2,
-        None => Some(city_transfer),
+    let at = pairs.partition_point(|p| (p.0, p.1) < (from, to));
+    match pairs.get(at) {
+        Some(p) if (p.0, p.1) == (from, to) => p.2,
+        _ => Some(city_transfer),
     }
 }
 
@@ -389,6 +390,9 @@ impl Search<'_> {
             if arrival >= self.q.deadline {
                 break;
             }
+            if self.q.mode == Mode::Fastest && (arrival - start) as f64 > self.best {
+                continue;
+            }
             let km = stop.km - stops[board].km;
             if arrival < departure || (train.distance && km < 0) {
                 continue;
@@ -454,12 +458,18 @@ impl Search<'_> {
                 continue;
             }
             self.check_time()?;
+            // A train departing past this bound cannot improve even with zero time on board.
+            let last_boarding = if q.mode == Mode::Fastest {
+                (q.deadline - 1).min(current.start.saturating_add(self.best as i32))
+            } else {
+                q.deadline - 1
+            };
             for &(train_index, board) in &net.departures[current.station as usize] {
                 let train = &net.trains[train_index as usize];
                 if net.skip(train, q) {
                     continue;
                 }
-                if let Some((departure, day)) = net.next_departure(train, board as usize, current.ready, q.deadline - 1, q.query_day) {
+                if let Some((departure, day)) = net.next_departure(train, board as usize, current.ready, last_boarding, q.query_day) {
                     self.ride(train_index, board as usize, departure, day, Some(index))?;
                 }
             }
@@ -555,10 +565,11 @@ pub unsafe extern "C" fn load(pointer: *const i32, words: usize) -> *mut Network
 pub unsafe extern "C" fn search(network: *mut Network, pointer: *const i32, words: usize) -> i32 {
     let net = &mut *network;
     let data = slice(pointer, words);
-    let pairs = (0..data[11] as usize).map(|i| {
+    let mut pairs: Vec<_> = (0..data[11] as usize).map(|i| {
         let p = &data[13 + i * 3..16 + i * 3];
         (p[0] as u32, p[1] as u32, (p[2] >= 0).then_some(p[2]))
     }).collect();
+    pairs.sort_by_key(|p| (p.0, p.1));
     net.blocked.fill(0);
     net.stopped.clear();
     let calendars = 13 + data[11] as usize * 3;
