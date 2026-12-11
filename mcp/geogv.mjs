@@ -123,8 +123,9 @@ export function linesAlong(names, mileage, code) {
 
 // Of the lines both stations lie on, the ones whose distance between them fits the timetable mileage best:
 // 秦皇岛 to 唐山 is 147 km, as on 津秦高速线, while 津山线 takes 157 km. Lines that fit equally, such as 京哈线
-// and 京哈高速线 from 哈尔滨 to 哈尔滨西, go by train class: high-speed lines for EMUs, the others for
-// conventional trains. All of them when nothing tells them apart.
+// and 京哈高速线 from 哈尔滨 to 哈尔滨西, go by train class: EMUs take high-speed lines, or else the faster lines such
+// as 京哈线, which runs on the former 秦沈客运专线 from 山海关 to 秦皇岛; conventional trains take the lines that
+// are not high-speed only. All of them when nothing tells them apart.
 function fittingLines(lines, from, to, km, features, code) {
   if (lines.length < 2) return lines;
   let fitting = lines;
@@ -139,13 +140,16 @@ function fittingLines(lines, from, to, km, features, code) {
     if (best <= Math.max(2, km * 0.05)) fitting = lines.filter(name => error.get(name) <= best + 1);
   }
   if (fitting.length < 2 || !code) return fitting;
-  const highSpeed = fitting.filter(name => load().lineTypes.get(name) === '高速铁路');
-  const byClass = CONVENTIONAL.test(code) ? fitting.filter(name => !highSpeed.includes(name)) : highSpeed;
-  return byClass.length ? byClass : fitting;
+  const type = name => load().lineTypes.get(name);
+  const preferred = CONVENTIONAL.test(code)
+    ? [fitting.filter(name => type(name) !== '高速铁路')]
+    : [fitting.filter(name => type(name) === '高速铁路'), fitting.filter(name => FASTER.has(type(name)))];
+  return preferred.find(names => names.length) ?? fitting;
 }
 
 // Conventional passenger codes. K and T are left out: from 2026-12-28 they name EMU classes.
 const CONVENTIONAL = /^([ZNVY]|\d)/;
+const FASTER = new Set(['快速铁路', '高速/普速铁路']);
 
 let routeNodes;
 
