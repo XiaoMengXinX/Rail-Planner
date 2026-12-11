@@ -71,6 +71,7 @@ struct Query {
     min_transfer: i32,
     mode: Mode,
     start_minute: i32,
+    last_minute: i32,
     types: u32,
     city_transfer: Option<i32>,
     pairs: Vec<(u32, u32, Option<i32>)>,
@@ -427,7 +428,7 @@ impl Search<'_> {
             }
             let minute = net.train_stops(train)[board as usize].departure;
             let day = ceil_div(q.start_minute - minute, DAY);
-            if minute + day * DAY < DAY && net.operates(train, q.query_day + day) {
+            if minute + day * DAY <= q.last_minute && net.operates(train, q.query_day + day) {
                 self.ride(train_index, board as usize, minute + day * DAY, day, None)?;
             }
         }
@@ -548,20 +549,20 @@ pub unsafe extern "C" fn load(pointer: *const i32, words: usize) -> *mut Network
 }
 
 /// Query, all i32: [from, to, queryDay, deadline, maxTransfers, minTransfer, shortest, startMinute,
-/// cityTransfer (-1 without), type mask, pairs, calendars], pairs × [from, to, minutes (-1 removed)], calendars ×
+/// cityTransfer (-1 without), type mask, lastMinute, pairs, calendars], pairs × [from, to, minutes (-1 removed)], calendars ×
 /// [code, day (-1 never runs)]. Returns 0 when done, 1 on timeout; the result is at `result`.
 #[no_mangle]
 pub unsafe extern "C" fn search(network: *mut Network, pointer: *const i32, words: usize) -> i32 {
     let net = &mut *network;
     let data = slice(pointer, words);
-    let pairs = (0..data[10] as usize).map(|i| {
-        let p = &data[12 + i * 3..15 + i * 3];
+    let pairs = (0..data[11] as usize).map(|i| {
+        let p = &data[13 + i * 3..16 + i * 3];
         (p[0] as u32, p[1] as u32, (p[2] >= 0).then_some(p[2]))
     }).collect();
     net.blocked.fill(0);
     net.stopped.clear();
-    let calendars = 12 + data[10] as usize * 3;
-    for c in data[calendars..calendars + data[11] as usize * 2].chunks(2) {
+    let calendars = 13 + data[11] as usize * 3;
+    for c in data[calendars..calendars + data[12] as usize * 2].chunks(2) {
         let code = c[0] as usize;
         if c[1] < 0 {
             net.blocked[code] = 1;
@@ -581,6 +582,7 @@ pub unsafe extern "C" fn search(network: *mut Network, pointer: *const i32, word
         min_transfer: data[5],
         mode: if data[6] == 1 { Mode::Shortest } else { Mode::Fastest },
         start_minute: data[7],
+        last_minute: data[10],
         city_transfer: (data[8] >= 0).then_some(data[8]),
         types: data[9] as u32,
         pairs,

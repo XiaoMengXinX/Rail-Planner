@@ -102,6 +102,8 @@ test('earliest departure time excludes earlier first boardings but not later tra
   assert.equal(r.departure,600);assert.equal(r.arrival,760);assert.equal(r.transfers,1);
   assert.equal(searchWindow(n,q({startMinute:600})).departure,600);
   assert.equal(searchWindow(n,q({startMinute:601})).found,false);
+  assert.equal(searchWindow(n,q({lastMinute:480})).departure,480);
+  assert.equal(searchWindow(n,q({startMinute:481,lastMinute:599})).found,false);
 });
 
 test('same-city transfers change station only when allowed and after their own minimum',()=>{

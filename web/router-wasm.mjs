@@ -41,7 +41,7 @@ export async function wasmRouter(network, bytes) {
   const handle = call(wasm.load, [...header, ...trains, ...stops, ...rules, ...cancels, ...departureOffsets, ...departures, ...cityOffsets, ...cities]);
 
   return function searchWindow(query) {
-    const {from, to, date, arrivalDate, maxTransfers, minTransfer, mode, startMinute = 0, endMinute = DAY - 1, types = TRAIN_TYPES, cityTransfer = null, cityPairs = {}} = query;
+    const {from, to, date, arrivalDate, maxTransfers, minTransfer, mode, startMinute = 0, lastMinute = DAY - 1, endMinute = DAY - 1, types = TRAIN_TYPES, cityTransfer = null, cityPairs = {}} = query;
     const queryDay = dateDay(date);
     const pairs = Object.entries(cityPairs).flatMap(([pair, minutes]) => [...pair.split('-').map(Number), minutes === false ? -1 : minutes]);
     const calendars = [];
@@ -52,7 +52,7 @@ export async function wasmRouter(network, bytes) {
       else for (const [day, flag] of Object.entries(calendar.days)) if (flag === '0') calendars.push(id, dateDay(day));
     }
     const status = call(wasm.search, [from, to, queryDay, (dateDay(arrivalDate) - queryDay) * DAY + endMinute + 1, maxTransfers, minTransfer,
-      mode === 'shortest' ? 1 : 0, startMinute, cityTransfer ?? -1, typeMask(types), pairs.length / 3, calendars.length / 2, ...pairs, ...calendars], handle);
+      mode === 'shortest' ? 1 : 0, startMinute, cityTransfer ?? -1, typeMask(types), lastMinute, pairs.length / 3, calendars.length / 2, ...pairs, ...calendars], handle);
     if (status === 1) {
       const error = new Error('搜索超时，请缩小日期范围或减少换乘次数');
       error.code = 'TIMEOUT';

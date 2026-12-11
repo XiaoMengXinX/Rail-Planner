@@ -136,7 +136,7 @@ function remainingBound(network, to, mode, types, cityTransfer, cityPairs) {
 // an intermediate station earlier. The query comes from the validated form and is not checked again here.
 export function searchWindow(network, query, options={}) {
   const started=performance.now();
-  const {from,to,date,arrivalDate,maxTransfers,minTransfer,mode,startMinute=0,endMinute=DAY-1,cityTransfer=null,cityPairs}=query;
+  const {from,to,date,arrivalDate,maxTransfers,minTransfer,mode,startMinute=0,lastMinute=DAY-1,endMinute=DAY-1,cityTransfer=null,cityPairs}=query;
   const queryDay=dateDay(date),deadline=(dateDay(arrivalDate)-queryDay)*DAY+endMinute+1,types=typeMask(query.types??TRAIN_TYPES);
   const skip=train=>(mode==='shortest'&&train.d===false)||!(train.type&types);
   // Changing station can only improve on staying put, so the cheaper search without it gives an upper bound.
@@ -197,7 +197,7 @@ export function searchWindow(network, query, options={}) {
     const train=network.trains[trainIndex];
     if(skip(train))continue;
     const minute=train.s[board][2],day=Math.ceil((startMinute-minute)/DAY);
-    if(minute+day*DAY<DAY&&operates(network,train,queryDay+day))ride(trainIndex,board,minute+day*DAY,day,null);
+    if(minute+day*DAY<=lastMinute&&operates(network,train,queryDay+day))ride(trainIndex,board,minute+day*DAY,day,null);
   }
   while(queue.length) {
     const current=queue.pop();

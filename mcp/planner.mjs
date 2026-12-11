@@ -33,7 +33,7 @@ async function frontier(query, {start, last, deadline}, budget, search, notes) {
     let result;
     try {
       result = await search({
-        ...query, startMinute: from, arrivalDate: addDays(query.date, Math.floor((until - 1) / DAY)), endMinute: (until - 1) % DAY,
+        ...query, startMinute: from, lastMinute: last, arrivalDate: addDays(query.date, Math.floor((until - 1) / DAY)), endMinute: (until - 1) % DAY,
       });
     } catch (error) {
       notes.add(`${error.message}，这一时段的方案未能列出，结果可能不全，可稍后重试`);
@@ -41,7 +41,7 @@ async function frontier(query, {start, last, deadline}, budget, search, notes) {
     }
     if (result.verification.rejected) notes.add('部分离线时刻表中的车次经 12306 核验当日停运，已排除');
     if (!result.found) continue;
-    if (result.departure <= last) found.push(result);
+    found.push(result);
     windows.push([result.departure + 1, until], [from, result.arrival]);
   }
   return found;
