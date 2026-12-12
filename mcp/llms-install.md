@@ -14,7 +14,7 @@
 npx -y github:XiaoMengXinX/Rail-Planner < /dev/null
 ```
 
-命令正常退出即可。Windows 的 PowerShell 用 `$null | npx -y github:XiaoMengXinX/Rail-Planner`。
+这一步预下载代码和依赖，首次查询需要时刻表时再下载数据包。命令正常退出即可。Windows 的 PowerShell 用 `$null | npx -y github:XiaoMengXinX/Rail-Planner`。
 
 ## 3. 注册 MCP
 
@@ -48,15 +48,33 @@ args = ["-y", "github:XiaoMengXinX/Rail-Planner"]
 startup_timeout_sec = 60
 ```
 
-从 Dock 或开始菜单启动的桌面客户端可能找不到 `npx`。启动失败时，用 `which npx`（Windows 用 `where npx`）查到完整路径，填到 `command`。
+从 Dock 或开始菜单启动的桌面客户端可能找不到 `npx`。启动失败时，用 `which npx`（Windows 用 `where.exe npx`）查到完整路径，填到 `command`。
 
 ## 4. 安装 skill
 
 支持 skill 的客户端（Claude Code、Codex、Pi、ZCode）再安装 rail-trip skill，它告诉 AI 如何理解出行需求、选择车站和展示结果：
 
+根据下表确定目标目录，已有 `rail-trip` 时先询问用户是否覆盖。以下示例安装到Claude Code，其他客户端替换目标目录。更新时用新版目录替换原目录。
+
+macOS或Linux
+
 ```sh
-git clone --depth 1 https://github.com/XiaoMengXinX/Rail-Planner.git /tmp/rail-planner
-cp -R /tmp/rail-planner/mcp/skill/rail-trip <skill 目录>/
+dest="$HOME/.claude/skills"
+src=$(mktemp -d)
+git clone --depth 1 https://github.com/XiaoMengXinX/Rail-Planner.git "$src" &&
+  mkdir -p "$dest" && cp -R "$src/mcp/skill/rail-trip" "$dest/"
+```
+
+Windows PowerShell
+
+```powershell
+$dest = Join-Path $HOME '.claude/skills'
+$src = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+git clone --depth 1 https://github.com/XiaoMengXinX/Rail-Planner.git $src
+if ($LASTEXITCODE -eq 0) {
+  New-Item -ItemType Directory -Force -Path $dest | Out-Null
+  Copy-Item -Recurse (Join-Path $src 'mcp/skill/rail-trip') $dest
+}
 ```
 
 | 客户端 | skill 目录 |
@@ -66,7 +84,7 @@ cp -R /tmp/rail-planner/mcp/skill/rail-trip <skill 目录>/
 | Pi | `~/.pi/agent/skills` |
 | ZCode | `~/.zcode/skills` |
 
-目录里已有 `rail-trip` 时，先询问用户是否覆盖。
+安装完成后可删除本次克隆的临时目录。
 
 ## 5. 验证
 
