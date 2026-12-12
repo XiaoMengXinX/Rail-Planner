@@ -18,7 +18,7 @@ import * as store from './store.mjs';
 import {addDays, dateLabel, daysBetween, formatTime, isDate, pad, parseTime, today as currentDate} from './dates.mjs';
 import {datePicker, timePicker} from './pickers.mjs';
 import {TRAIN_TYPES, PLAIN_TYPES} from './router.mjs';
-import {ticketRow} from './verified-search.mjs';
+import {ticketRow, ticketScope} from './verified-search.mjs';
 
 // BOTID is defined at build time; local builds turn it off.
 if (BOTID) {
@@ -307,12 +307,12 @@ async function requestCalendar(code, date) {
   return result;
 }
 
-// 12306 answers a left-ticket query for every pair of stations of the two stations' cities, so one answer, kept by
-// city pair, serves them all. Trains by "FROM-TO" pair and code, or null outside the presale period.
+// One left-ticket answer, kept by the station pairs it covers (ticketScope), serves them all. Trains by "FROM-TO" pair
+// and code, or null outside the presale period.
 const ticketAnswers = new Map();
 async function requestTickets(from, to, date, cities) {
   if (date < today || date > addDays(today, BOOKABLE_DAYS)) return null;
-  const key = `tickets:${cities.join(':')}:${date}`;
+  const key = `tickets:${ticketScope(from, to, cities)}:${date}`;
   if (!ticketAnswers.has(key)) {
     const answer = (async () => {
       const cached = await store.get(key);

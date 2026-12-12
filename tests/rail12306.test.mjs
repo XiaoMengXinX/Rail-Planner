@@ -38,6 +38,10 @@ test('left tickets fall back to the web query, serve every station pair of the t
   const queries=asked.length;
   assert.deepEqual(Object.keys((await leftTickets('AAC','BBB',date,['A','B']))['AAC-BBB']),['G7103']);
   assert.equal(asked.length,queries,'another station pair of the same cities is answered from the first query');
+  await leftTickets('AAA','AAB',date,['A','A']);
+  const sameCity=asked.length;
+  await leftTickets('AAC','AAB',date,['A','A']);
+  assert.ok(asked.length>sameCity,'a pair within one city is asked on its own');
 });
 
 test('left tickets and fares refresh after ten minutes',async t=>{

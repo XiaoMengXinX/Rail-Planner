@@ -16,6 +16,11 @@ export function installCalendar(network,calendar,strict=false) {
 export const runsByTickets = train => !train ? null : train.status.includes('停运') ? false
   : train.status === '预订' || train.status.endsWith('起售') ? true : null;
 
+// The station pairs one left-ticket answer covers, as a cache key: 12306 widens a query to every station of the two
+// stations' cities (`cities`, their city codes), except when both are in one city, where it answers for the pair
+// asked alone (沈阳→沈阳北 lists only SYT-SBT).
+export const ticketScope=(from,to,cities)=>(cities[0]===cities[1]?[from,to]:cities).join('-');
+
 // The left-ticket row of a ride from telecode `from` to `to` under one of `codes`, leaving and arriving at the
 // timetable's "HH:MM" clocks, in an answer by "FROM-TO" pair and code. 12306 can list a train under a telecode
 // station_name.js lacks (the western Hainan ring trains reach 三亚 as JUQ, not SEQ); as the answer covers every station

@@ -1,7 +1,7 @@
 // Door-to-door trip planning over the rail-planner router: several candidate stations at each end, a set of
 // non-dominated options in a departure window, then fares, left tickets and line names for the best ones.
 import {expandResult, searchWindow} from '../web/router.mjs';
-import {installCalendar, runsByTickets, ticketRow} from '../web/verified-search.mjs';
+import {installCalendar, runsByTickets, ticketRow, ticketScope} from '../web/verified-search.mjs';
 import {addDays, formatTime} from '../web/dates.mjs';
 import {mapLimited} from './cache.mjs';
 import {lineKey, onNamedLine, outsideSections} from './geogv.mjs';
@@ -215,15 +215,15 @@ function checker(timetable, request, notes) {
   };
 }
 
-// Left tickets between two stations (ids) for one plan, by "FROM-TO" pair and code: each pair of 12306 cities and
-// date is asked once, as one answer covers every pair of their stations, so a lookup that failed on both of
-// leftTickets' sources is not asked again by the checks, the seat changes or the options described.
+// Left tickets between two stations (ids) for one plan, by "FROM-TO" pair and code: each answer (ticketScope) and
+// date is asked once, so a lookup that failed on both of leftTickets' sources is not asked again by the checks, the
+// seat changes or the options described.
 function ticketLookup(timetable) {
   const asked = new Map();
   return async (fromId, toId, date) => {
-    const cities = [timetable.city(fromId), timetable.city(toId)];
-    const key = `${cities.join('-')}-${date}`;
-    if (!asked.has(key)) asked.set(key, leftTickets(timetable.telecode(fromId), timetable.telecode(toId), date, cities));
+    const from = timetable.telecode(fromId), to = timetable.telecode(toId), cities = [timetable.city(fromId), timetable.city(toId)];
+    const key = `${ticketScope(from, to, cities)}-${date}`;
+    if (!asked.has(key)) asked.set(key, leftTickets(from, to, date, cities));
     return asked.get(key);
   };
 }

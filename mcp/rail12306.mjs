@@ -3,6 +3,7 @@ import {fetchLeftTickets as fetchWebTickets} from '../lib/fares.mjs';
 import {fetchLeftTickets as fetchAppTickets} from './tickets.mjs';
 import {fetchServiceCalendar} from '../lib/service-calendar.mjs';
 import {addDays, today} from '../web/dates.mjs';
+import {ticketScope} from '../web/verified-search.mjs';
 
 // 12306 publishes trains, calendars and tickets from today up to 14 days ahead (the 10th reaches the 24th).
 const QUERY_DAYS = 14;
@@ -62,11 +63,11 @@ export function checkQueryDate(date) {
 }
 
 // Left tickets on an ISO date asked between two telecodes, for every pair of stations of their two 12306 cities
-// (`cities`, Timetable.city): 12306 widens a query to those stations, so one answer serves every pair between the
-// cities, shared for a few minutes between legs and tool calls. Trains by "FROM-TO" telecodes and then code.
+// (`cities`, Timetable.city) or, within one city, for that pair alone (ticketScope). One answer serves every pair it
+// covers, shared for a few minutes between legs and tool calls. Trains by "FROM-TO" telecodes and then code.
 export async function leftTickets(from, to, date, cities) {
   checkQueryDate(date);
-  const key = `${cities.join('-')}-${date}`;
+  const key = `${ticketScope(from, to, cities)}-${date}`;
   const cached = tickets.get(key);
   if (cached && Date.now() - cached.at < TICKET_TTL) return cached.result;
   const result = fetchTickets(from, to, date);
