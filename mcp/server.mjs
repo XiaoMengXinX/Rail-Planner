@@ -123,7 +123,7 @@ const endpoint = label => z.array(z.object({
 })).min(1).max(6);
 
 tool('plan_trip',
-  '规划两地间的火车行程，可换乘。每个候选出发站、到达站可带市内交通时间，工具按门到门时间比较。'
+  '规划两地间的火车行程，可换乘。每个候选出发站、到达站可带市内交通时间，工具按从出发地到目的地的总时间比较。'
   + '比较离开出发地的时间、抵达目的地的时间和换乘次数。若另一方案出发不早于它、到达不晚于它、换乘不多于它，且至少一项更好，则省去该方案。'
   + '结果附 12306 余票和各席别票价，以及每程经过的线路。'
   + '给出 lines 时，先列线路范围内的方案，再附上范围外但出发更晚、到达更早或换乘更少的方案（inScope 为 false，outside 说明超出的区段）。'
@@ -157,7 +157,7 @@ tool('plan_trip',
       minutes: z.number().int().min(0).max(720).nullable().describe('null 表示禁止这一对车站间换乘'),
     })).optional().describe('按车站对覆盖换乘分钟数，双向生效，只对上面两类已允许的车站对有效'),
     rank: z.enum(['arrival', 'duration']).default('arrival')
-      .describe('arrival：最早到达（给定出发时刻、要最快到时用）；duration：门到门用时最短（出发时间可灵活时用）'),
+      .describe('arrival：最早到达（给定出发时刻、要最快到时用）；duration：从出发地到目的地的总用时最短（出发时间可灵活时用）'),
     limit: z.number().int().min(1).max(10).default(5),
     strict: z.boolean().default(false).describe('排除 12306 未收录的车次'),
     tickets: z.boolean().default(true).describe('在结果中附上 12306 余票和票价。所乘区间既无余票、也不能候补的车次会被排除后重新搜索；'
