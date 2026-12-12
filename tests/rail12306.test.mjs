@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {addDays,today} from '../web/dates.mjs';
+import {addDays,formatTime,today} from '../web/dates.mjs';
 import {createNetwork,searchWindow} from '../web/router.mjs';
 import {planTrip} from '../mcp/planner.mjs';
 import {fetchCalendar,leftTickets} from '../mcp/rail12306.mjs';
@@ -8,9 +8,9 @@ import {withTicketStops} from '../mcp/timetable.mjs';
 import {htmlParts} from '../mcp/format.mjs';
 
 // A row of the web query: [1] booking button, [3] code, [6]/[7] telecodes, [8]-[10] times, [11] on sale, [37] waitlist, [39] seats.
-const row=(code,button,onSale,seats,from='AAA',to='BBB')=>{
+const row=(code,button,onSale,seats,from='AAA',to='BBB',depart=504,arrive=609)=>{
   const fields=Array(40).fill('');
-  Object.assign(fields,{1:button,3:code,6:from,7:to,8:'08:24',9:'10:09',10:'01:45',11:onSale,37:'1',39:seats});
+  Object.assign(fields,{1:button,3:code,6:from,7:to,8:formatTime(depart%1440),9:formatTime(arrive%1440),10:formatTime(arrive-depart),11:onSale,37:'1',39:seats});
   return fields.join('|');
 };
 
@@ -106,6 +106,8 @@ test('ticket cards mark the station visits that match the ticket times on a loop
     {train:'C3174',departure:'00:32',arrival:'01:20',duration:'00:48',seats:[]},
   ]});
   assert.deepEqual([result.trains[0].boardIndex,result.trains[0].alightIndex],[3,5]);
+  const conflict=await withTicketStops(timetable,{...result,trains:[{train:'C3174',departure:'00:32',arrival:'01:28',duration:'00:56'}]});
+  assert.equal(conflict.trains[0].stops,undefined);
   const {body}=htmlParts('tickets',result);
   assert.match(body,/class="stop off"><span class="mark"><\/span><b>合肥<\/b>/);
   assert.match(body,/class="stop end down"><span class="mark"><\/span><b>蚌埠南<\/b>/);
@@ -153,11 +155,11 @@ test('a sold-out intermediate-transfer option is replaced on the next search',as
     const url=new URL(input);
     if(url.pathname.endsWith('leftTicket/init'))return new Response('',{headers:{'Set-Cookie':'JSESSIONID=1; Path=/'}});
     if(url.pathname.includes('leftTicket/query')){
-      const results=rides.flatMap(([a,b],i)=>{
+      const results=rides.flatMap(([a,b,depart,arrive],i)=>{
         const from=stations[a][3], to=stations[b][3];
         if(url.searchParams.get('leftTicketDTO.from_station')!==from||url.searchParams.get('leftTicketDTO.to_station')!==to)return [];
         inspected.add(codes[i]);
-        return [row(codes[i],'预订','Y',i===4?'O010800000':'O010800021',from,to)];
+        return [row(codes[i],'预订','Y',i===4?'O010800000':'O010800021',from,to,depart,arrive)];
       });
       return Response.json({status:true,data:{result:results}});
     }
@@ -178,4 +180,146 @@ test('a sold-out intermediate-transfer option is replaced on the next search',as
   assert.ok(inspected.has('G105'));
   assert.deepEqual(options.map(option=>option.legs.map(leg=>leg.train)),
     [['G101','G102','G103'],['G106','G107'],['G108']]);
+});
+
+test('a single-line trip uses the boarding date and keeps a verified on-board seat change', async t => {
+  const date = today(), next = addDays(date, 1), day = Number(next.replaceAll('-', ''));
+  const stations = ['XXA', 'XXB', 'XXC'].map(code => [code, '', '', code, code]);
+  const network = createNetwork({stations, rules: [[1, 1]], trains: [{
+    id: 1, n: 'G61', c: ['G61'], f: day, t: day, r: 0,
+    s: [[0, 15, 15, 0, '', 0], [1, 45, 47, 50, '', 0], [2, 75, -1, 100, '', 0]],
+  }]});
+  const parts = [[{from: 'XXA', to: 'XXB', lines: ['甲线']}], [{from: 'XXB', to: 'XXC', lines: ['乙线']}]];
+  const name = id => stations[id][0];
+  const timetable = {network, name, telecode: name, city: name, stopLines: () => parts, sections: () => parts.flat(),
+    exclusive: fn => fn(), rollingStock: () => null};
+  const queries = [];
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(globalThis, 'fetch', async input => {
+    const url = new URL(input);
+    if (url.pathname.endsWith('leftTicket/init')) return new Response('', {headers: {'Set-Cookie': 'JSESSIONID=1; Path=/'}});
+    if (!url.pathname.includes('leftTicket/query')) return new Response('', {status: 503});
+    const [from, to, travel] = ['from_station', 'to_station', 'train_date'].map(key => url.searchParams.get('leftTicketDTO.' + key));
+    queries.push([from, to, travel]);
+    const seats = from === 'XXA' && to === 'XXC' ? 'O010800000' : 'O005400002';
+    return Response.json({status: true, data: {result: [row('G61', '预订', 'Y', seats, from, to, from === 'XXA' ? 15 : 47, to === 'XXC' ? 75 : 45)]}});
+  });
+  const {options: [trip]} = await planTrip(timetable, {date, origins: [{id: 0, minutes: 30}], destinations: [{id: 2, minutes: 0}],
+    leaveAfter: 1410, leaveBefore: 1439, arriveBefore: 1600, rank: 'arrival', limit: 1, maxTransfers: 1, minTransfer: 15,
+    verify: true, tickets: true, requireTickets: true, seatChange: true, types: 'G', via: '甲线'});
+  assert.deepEqual(queries.sort(), [['XXA', 'XXB', next], ['XXA', 'XXC', next], ['XXB', 'XXC', next]]);
+  assert.equal(trip.legs[0].seatChange.at, 'XXB');
+  assert.equal(trip.fare, 108);
+});
+
+function mockTickets(t, rows) {
+  const queries = [];
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(globalThis, 'fetch', async input => {
+    const url = new URL(input);
+    if (url.pathname.endsWith('leftTicket/init')) return new Response('', {headers: {'Set-Cookie': 'JSESSIONID=1; Path=/'}});
+    if (!url.pathname.includes('leftTicket/query')) return new Response('', {status: 503});
+    const [from, to, date] = ['from_station', 'to_station', 'train_date'].map(key => url.searchParams.get('leftTicketDTO.' + key));
+    queries.push([from, to, date]);
+    return Response.json({status: true, data: {result: rows(from, to, date)}});
+  });
+  return queries;
+}
+
+test('concurrent queries reuse only the endpoints actually returned by 12306', async t => {
+  const date = today(), cities = ['S', 'T'];
+  const queries = mockTickets(t, (a, b) => b === 'TTD' ? [] :
+    [row('G9', '预订', 'Y', 'O010800021', a, b), row('G2', '预订', 'Y', 'O010800021', a, 'TTC')]);
+  const read = b => leftTickets('SSA', b, date, cities);
+  const results = await Promise.all(['TTA', 'TTB', 'TTC', 'TTB'].map(read));
+  assert.ok(results[0]['SSA-TTA'].G9);
+  assert.ok(results[1]['SSA-TTB'].G9);
+  assert.ok(results[2]['SSA-TTC'].G2);
+  assert.equal(results[1], results[3]);
+  await read('TTD');
+  await read('TTD');
+  assert.deepEqual(queries.map(q => q[1]), ['TTA', 'TTB', 'TTD']);
+});
+
+function ticketPlan(names, rides) {
+  const date = today(), day = Number(date.replaceAll('-', ''));
+  const network = createNetwork({stations: names.map(name => [name]), rules: [[1, 1]],
+    trains: rides.map(([code, a, b, departure, arrival, middle = []], id) => ({
+      id, n: code, c: [code], f: day, t: day, r: 0,
+      s: [[a, departure, departure, 0, '', 0], ...middle, [b, arrival, -1, 100, '', 0]],
+    }))});
+  const name = id => names[id];
+  const timetable = {network, name, telecode: name, city: name, rollingStock: () => null,
+    sections: () => [{lines: ['甲线']}], stopLines: i => network.trains[i].s.slice(1).map((stop, j) =>
+      [{from: name(network.trains[i].s[j][0]), to: name(stop[0]), lines: [j ? '乙线' : '甲线']}]),
+    exclusive: fn => fn(), search: query => searchWindow(network, query)};
+  return changes => planTrip(timetable, {date, origins: [{id: 0, minutes: 0}], destinations: [{id: names.length - 1, minutes: 0}],
+    leaveAfter: 0, leaveBefore: 1439, arriveBefore: 1440, rank: 'arrival', limit: 1, maxTransfers: 1,
+    minTransfer: 15, verify: true, tickets: true, types: 'G', ...changes});
+}
+
+test('a later arrival changes the connection and deadline without another ticket lookup', async t => {
+  const plan = ticketPlan(['UUA', 'UUB', 'UUC'], [['G1', 0, 1, 480, 540], ['G2', 1, 2, 555, 585], ['G3', 1, 2, 565, 595]]);
+  const queries = mockTickets(t, (a, b) => (a === 'UUA' ? [['G1', 480, 548]] : [['G2', 555, 585], ['G3', 565, 595]])
+    .map(([code, departure, arrival]) => row(code, '预订', 'Y', 'O010800021', a, b, departure, arrival)));
+  for (const rank of ['arrival', 'duration']) {
+    const [online, offline] = await Promise.all([plan({rank}), plan({rank, tickets: false, verify: false})]);
+    assert.deepEqual(online.options[0].legs.map(l => l.train), ['G1', 'G3']);
+    assert.equal(online.options[0].changes[0].waitMinutes, 17);
+    assert.deepEqual(offline.options[0].legs.map(l => l.train), ['G1', 'G2']);
+    assert.deepEqual((await plan({rank, arriveBefore: 590})).options, []);
+  }
+  assert.equal((await plan({via: '甲线'})).options[0].arrive, '09:55');
+  assert.deepEqual(queries.map(([a, b]) => [a, b]), [['UUA', 'UUB'], ['UUB', 'UUC']]);
+});
+
+test('additional trains from a ticket answer can win even when the offline departure is outside a later query', async t => {
+  const plan = ticketPlan(['VVA', 'VVB'], [['G10', 0, 1, 480, 540]]);
+  const queries = mockTickets(t, (a, b) => [
+    row('G10', '预订', 'Y', 'O010800021', a, b, 480, 540),
+    row('G11', '预订', 'Y', 'O010800021', a, b, 490, 530),
+    row('G12', '停运', 'N', '', a, b, 495, 525),
+  ]);
+  const result = await plan({});
+  const [leg] = result.options[0].legs;
+  assert.equal(leg.train, 'G11');
+  assert.equal(leg.intermediateStops, null);
+  assert.equal(leg.km, null);
+  assert.equal((await plan({leaveAfter: 485})).options[0].legs[0].train, 'G11');
+  assert.equal((await plan({via: '甲线'})).options[0].legs[0].train, 'G10');
+  assert.deepEqual((await plan({tickets: false, verify: false, leaveAfter: 485})).options, []);
+  assert.equal(queries.length, 1);
+});
+
+test('replanning a train that started yesterday uses the boarding date and the full ticket duration', async t => {
+  const plan = ticketPlan(['WWA', 'WWB'], [['G30', 0, 1, 1450, 1500]]);
+  const queries = mockTickets(t, (a, b) => [row('G30', '预订', 'Y', 'O010800021', a, b, 20, 1525)]);
+  const next = addDays(today(), 1);
+  const {options: [trip]} = await plan({date: next, arriveBefore: 1800});
+  assert.equal(trip.depart, '00:20');
+  assert.equal(trip.arrive, '01:25(+1)');
+  assert.equal(trip.rideMinutes, 1505);
+  assert.equal(trip.km, 100);
+  assert.deepEqual(queries, [['WWA', 'WWB', next]]);
+});
+
+test('a confirmed arrival before an offline intermediate stop still meets the deadline', async t => {
+  const plan = ticketPlan(['YYA', 'YYB', 'YYC'], [
+    ['G1', 0, 2, 480, 549, [[1, 541, 543, 85, '', 0]]], ['G2', 0, 2, 490, 540],
+  ]);
+  const queries = mockTickets(t, (a, b) => [
+    row('G1', '预订', 'Y', 'O010800021', a, b, 480, 539),
+    row('G2', '预订', 'Y', 'O010800021', a, b, 490, 540),
+  ]);
+  const first = await plan({arriveBefore: 541});
+  assert.equal(first.options[0].legs[0].train, 'G1');
+  for (const query of [{rank: 'arrival'}, {rank: 'duration'}, {via: ['甲线', '乙线']}]) {
+    const {options: [trip]} = await plan({...query, arriveBefore: 540});
+    assert.equal(trip.arrive, '08:59');
+    assert.equal(trip.legs[0].km, 100);
+    assert.equal(trip.legs[0].intermediateStops, null);
+  }
+  assert.deepEqual((await plan({arriveBefore: 539})).options, []);
+  assert.equal((await plan({tickets: false, verify: false})).options[0].legs[0].train, 'G2');
+  assert.deepEqual(queries, [['YYA', 'YYC', today()]]);
 });

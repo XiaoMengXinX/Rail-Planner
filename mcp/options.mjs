@@ -3,8 +3,9 @@
 
 export const journeyKey = option => option.result.legs.map(leg => `${leg.trainIndex}:${leg.board}:${leg.alight}:${leg.originDay}`).join();
 
-// Whether `a` leaves no earlier, arrives no later and changes no more than `b`, and is better in one of them.
-export const dominates = (a, b) => a.leave >= b.leave && a.reach <= b.reach && a.result.transfers <= b.result.transfers
+export const noWorse = (a, b) => a.leave >= b.leave && a.reach <= b.reach && a.result.transfers <= b.result.transfers;
+
+export const dominates = (a, b) => noWorse(a, b)
   && (a.leave > b.leave || a.reach < b.reach || a.result.transfers < b.result.transfers);
 
 export const nonDominated = options => options.filter(option => !options.some(other => dominates(other, option)));

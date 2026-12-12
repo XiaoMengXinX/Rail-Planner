@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {linesByStop, mergeSections} from '../mcp/geogv.mjs';
+import {linesByStop, mergeSections, routeMatcher} from '../mcp/geogv.mjs';
 import {planTrip} from '../mcp/planner.mjs';
 import {createNetwork, searchWindow} from '../web/router.mjs';
 
@@ -221,4 +221,87 @@ test('arrival ranking replans all required lines when the first train is cancell
   const {options} = await plan(3, trains, {rank: 'arrival', verify: true, maxTransfers: null});
   assert.deepEqual(checked, ['G11', 'G12']);
   assert.equal(options[0].legs[0].train, 'G12');
+});
+
+test('a single required line can be left early for a faster connection before the deadline', async () => {
+  const trains = [
+    service(1, [stop(0, 480), stop(1, 540), stop(2, 720)], [[{lines: ['甲线']}], [{lines: ['乙线']}]]),
+    service(2, [stop(1, 560), stop(2, 610)], [[{lines: ['乙线']}]]),
+    service(3, [stop(0, 500), stop(2, 590)], [[{lines: ['乙线']}]]),
+  ];
+  for (const rank of ['arrival', 'duration']) {
+    for (const via of ['甲线', ['甲线']]) {
+      const {options} = await plan(3, trains, {via, rank, arriveBefore: 660, maxTransfers: 1});
+      assert.deepEqual(options.map(o => o.legs.map(l => l.train)), [['G1', 'G2']]);
+      assert.deepEqual((await plan(3, trains, {via, rank, arriveBefore: 660, maxTransfers: 0})).options, []);
+    }
+  }
+});
+
+test('the departure window applies before access even when boarding the next day', async () => {
+  const trains = [{...service(1, [stop(0, 15), stop(1, 60)], [[{lines: ['甲线']}]]), f: 20261214, t: 20261214}];
+  for (const rank of ['arrival', 'duration']) {
+    for (const via of ['甲线', undefined]) {
+      const query = {via, rank, origins: [{id: 0, minutes: 30}], leaveAfter: 1410, leaveBefore: 1425, arriveBefore: 1501};
+      const {options: [trip]} = await plan(2, trains, query);
+      assert.deepEqual([trip.leaveAt, trip.depart, trip.arrive, trip.totalMinutes], ['23:45', '00:15(+1)', '01:00(+1)', 90]);
+      assert.deepEqual((await plan(2, trains, {...query, leaveBefore: 1424})).options, []);
+      assert.deepEqual((await plan(2, trains, {...query, arriveBefore: 1500})).options, []);
+      assert.deepEqual((await plan(2, trains, {...query, origins: [{id: 0, minutes: 0}]})).options, []);
+    }
+  }
+});
+
+test('line scopes and via distinguish the two sides of the Hainan ring', async () => {
+  const east = '海南环岛高铁线东段', west = '海南环岛高铁线西段';
+  const trains = [
+    service(1, [stop(0, 480), stop(1, 510)], [[{lines: [west]}]]),
+    service(2, [stop(0, 480), stop(1, 530)], [[{lines: [east]}]]),
+  ];
+  for (const [line, expected] of [['海南环岛高铁线', 'G1'], [east, 'G2'], [west, 'G1'], ['高铁', 'G2']]) {
+    const {options} = await plan(2, trains, {scope: [line], alternatives: 0, via: undefined});
+    assert.equal(options[0].legs[0].train, expected);
+    if (line !== '高铁') assert.equal((await plan(2, trains, {via: line})).options[0].legs[0].train, expected);
+  }
+  assert.deepEqual((await plan(2, trains, {via: [west, east]})).options, []);
+});
+
+test('route matching preserves sections at junctions and separates unrelated lines', async () => {
+  function parts(name, stations, code = 'C1') {
+    const line = {name, stations, classes: new Set([code[0]])};
+    return linesByStop([stations[0], stations.at(-1)], null, code, stations.map(station => ({station, line})))[0];
+  }
+  const hainan = parts('海南东环线', ['海口', '荣山村所', '长流', '秀英', '城西', '海口东', '美兰', '文昌', '琼海', '三亚']);
+  assert.deepEqual(hainan.map(part => part.lines), [['海南环岛高铁线东段']]);
+  const jilin = parts('龙烟泉双段', ['泉眼', '双阳'], 'V3571');
+  assert.deepEqual(jilin[0].lines, ['龙烟线龙五段']);
+  const train = service(1, [stop(0, 480), stop(1, 520)], [jilin]);
+  await assert.rejects(plan(2, [train], {via: '龙烟线'}), /无法确认/);
+  const mudanjiang = parts('沈佳牡佳段', ['牡丹江', '林口南', '鸡西西', '七台河西', '桦南东', '双鸭山西', '佳木斯'], 'D532');
+  assert.deepEqual(mudanjiang.map(p => p.lines), [['沈佳高速线牡佳段']]);
+});
+
+test('opposite paths reconcile outlying sections at catalog junctions', () => {
+  const line = (name, stations) => ({name, stations, classes: new Set(['V'])});
+  function path(stations, lines) {
+    return stations.map((station, i) => ({station, line: i ? lines[i - 1] : null}));
+  }
+  function sections(route, ...other) {
+    const match = routeMatcher([route, ...other]);
+    const legs = linesByStop([route[0].station, route.at(-1).station], null, 'V1', route, match);
+    return legs[0].map(p => [p.from, p.to, ...p.lines]);
+  }
+  const stations = ['长汀镇', '敖头', '海林', '拉古', '牡丹江'];
+  const branch = line('火龙沟线', stations), main = line('滨绥线', stations.slice(1));
+  const outward = path(stations, [branch, branch, branch, branch]);
+  const reverse = path(stations.slice().reverse(), [main, main, main, branch]);
+  assert.deepEqual(sections(outward), [['长汀镇', '牡丹江', '火龙沟线']]);
+  assert.deepEqual(sections(outward, reverse), [['长汀镇', '敖头', '火龙沟线'], ['敖头', '牡丹江', '滨绥线']]);
+  assert.deepEqual(sections(reverse, outward), [['牡丹江', '敖头', '滨绥线'], ['敖头', '长汀镇', '火龙沟线']]);
+
+  const west = ['兰州', '河口南', '西宁', '西宁西', '拉萨'];
+  const highland = line('青藏线', west), lanzhou = line('兰新线', west.slice(0, 2)), qinghai = line('兰青线', west.slice(1, 4));
+  assert.deepEqual(sections(path(west.slice().reverse(), Array(4).fill(highland)),
+    path(west, [lanzhou, qinghai, qinghai, highland])),
+  [['拉萨', '西宁', '青藏线'], ['西宁', '河口南', '兰青线'], ['河口南', '兰州', '兰新线']]);
 });
