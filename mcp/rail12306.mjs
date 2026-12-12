@@ -13,6 +13,7 @@ const CALENDAR_TTL = 60 * 60 * 1000;
 const CALENDAR_RETRIES = [500, 1500];
 const calendars = new Map();
 const tickets = new Map();
+const pending = new Map();
 
 // What two calendars of one train fetched for different dates say together: each covers a range of days, and a
 // train with days listed in either is listed.
@@ -58,22 +59,48 @@ export async function fetchCalendar(code, date) {
 // Also rejects dates that do not exist, such as 2026-11-31, which date arithmetic would roll into December.
 export function checkQueryDate(date) {
   if (!Number.isFinite(Date.parse(date)) || addDays(date, 0) !== date) throw new Error(`日期 ${date} 无效`);
-  const last = addDays(today(), QUERY_DAYS);
-  if (date < today() || date > last) throw new Error(`12306 只能查询今天（${today()}）起 ${QUERY_DAYS} 天内、到 ${last} 为止的车次，${date} 不在范围内`);
+  const first = today(), last = addDays(first, QUERY_DAYS);
+  if (date < first || date > last) throw new Error(`12306 只能查询今天（${first}）起 ${QUERY_DAYS} 天内、到 ${last} 为止的车次，${date} 不在范围内`);
 }
 
-// Left tickets on an ISO date asked between two telecodes, for every pair of stations of their two 12306 cities
-// (`cities`, Timetable.city) or, within one city, for that pair alone (ticketScope). One answer serves every pair it
-// covers, shared for a few minutes between legs and tool calls. Trains by "FROM-TO" telecodes and then code.
+export function cachedTickets(from, to, date) {
+  const now = Date.now();
+  for (const [id, entry] of tickets) {
+    if (entry.expires > now) break;
+    tickets.delete(id);
+  }
+  return tickets.get(`${from}-${to}-${date}`)?.pairs;
+}
+
+// A city code is only a hint for coalescing concurrent requests. Even in the same city,
+// 12306 can return disjoint sets of stations (珠海 and 珠海北).
 export async function leftTickets(from, to, date, cities) {
   checkQueryDate(date);
-  const key = `${ticketScope(from, to, cities)}-${date}`;
-  const cached = tickets.get(key);
-  if (cached && Date.now() - cached.at < TICKET_TTL) return cached.result;
+  const key = `${from}-${to}-${date}`, scope = `${ticketScope(from, to, cities)}-${date}`;
+  const cached = cachedTickets(from, to, date);
+  if (cached) return cached;
+
+  const other = pending.get(scope);
+  if (other) {
+    if (other.key === key) return other.result;
+    await other.result.catch(() => {});
+    return leftTickets(from, to, date, cities);
+  }
   const result = fetchTickets(from, to, date);
-  tickets.set(key, {at: Date.now(), result});
-  result.catch(() => tickets.delete(key));
-  return result;
+  pending.set(scope, {key, result});
+  try {
+    const pairs = await result;
+    const entry = {pairs, expires: Date.now() + TICKET_TTL};
+    // Cache the requested pair even when empty, plus only the pairs actually returned.
+    for (const pair of new Set([`${from}-${to}`, ...Object.keys(pairs)])) {
+      const id = `${pair}-${date}`;
+      tickets.delete(id);
+      tickets.set(id, entry);
+    }
+    return pairs;
+  } finally {
+    pending.delete(scope);
+  }
 }
 
 // A train not on sale yet has the status "8点15分起售", which `saleOpens` repeats. 12306 lists its seats at 0, and the

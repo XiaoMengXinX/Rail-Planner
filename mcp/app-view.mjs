@@ -4,6 +4,8 @@
 import {readFileSync} from 'node:fs';
 import {fillTemplate} from './format.mjs';
 
+const {name, version} = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+export const APP_INFO = {name, version};
 export const VIEW_URI = 'ui://rail-planner/result.html';
 export const VIEW_MIME_TYPE = 'text/html;profile=mcp-app';
 
@@ -57,7 +59,7 @@ const client = String.raw`(() => {
     params: {height: Math.ceil(document.body.getBoundingClientRect().height)}})).observe(document.body);
   // The ext-apps SDK validates appInfo (ZCode rejects the request without it); the specification's examples
   // still name it clientInfo, so both are sent.
-  const info = {name: 'rail-planner', version: '0.1.0'};
+  const info = ${JSON.stringify(APP_INFO)};
   request('ui/initialize', {protocolVersion: '2026-01-26', appInfo: info, clientInfo: info,
     appCapabilities: {availableDisplayModes: ['inline']}})
     .then(() => post({method: 'ui/notifications/initialized', params: {}}))

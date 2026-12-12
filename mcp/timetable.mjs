@@ -20,33 +20,54 @@ async function download(name, timeout) {
   return response;
 }
 
-// The timetable package with its release version and when the release was last asked for it. RAIL_PLANNER_DB
-// points at a local an.db, which is never rechecked. Otherwise the GitHub release copy is cached, and the release
-// is asked for its version once CHECK_INTERVAL has passed since the last check, or right away with `recheck`.
-async function readPackage(recheck = false) {
-  if (process.env.RAIL_PLANNER_DB) return {bytes: await fs.readFile(process.env.RAIL_PLANNER_DB), version: null, checked: Infinity};
-  const cached = await fs.readFile(RELEASE, 'utf8').then(JSON.parse, () => null);
-  const bytes = await fs.readFile(PACKAGE).catch(() => null);
-  if (bytes && cached && !recheck && Date.now() - cached.checked < CHECK_INTERVAL) return {bytes, ...cached};
+async function replaceFile(file, content) {
+  const temporary = `${file}.${crypto.randomUUID()}.tmp`;
   try {
-    const {version} = await (await download('version.json', 15000)).json();
-    let result = bytes;
-    if (!bytes || version !== cached?.version) {
-      result = new Uint8Array(await (await download('an.db', 120000)).arrayBuffer());
-      await fs.mkdir(CACHE_DIR, {recursive: true});
-      await fs.writeFile(PACKAGE, result);
-    }
-    const checked = Date.now();
-    await fs.writeFile(RELEASE, JSON.stringify({version, checked}));
-    return {bytes: result, version, checked};
-  } catch (error) {
-    if (!bytes) throw error;
-    console.error(`Keeping the cached timetable: ${error.message}`);
-    return {bytes, version: cached?.version ?? null, checked: Date.now()};
+    await fs.writeFile(temporary, content);
+    await fs.rename(temporary, file);
+  } finally {
+    await fs.rm(temporary, {force: true});
   }
 }
 
-export const readTimetable = async () => convert(await unzip((await readPackage()).bytes));
+// Decode before publishing a download. The package carries its own version, so an interrupted
+// metadata write only costs another version check.
+async function loadTimetable(decode, running) {
+  if (process.env.RAIL_PLANNER_DB) {
+    return {value: await decode(await fs.readFile(process.env.RAIL_PLANNER_DB)), checked: Infinity};
+  }
+  let value = running;
+  if (!value) {
+    const metadata = await fs.readFile(RELEASE, 'utf8').then(JSON.parse).catch(() => null);
+    try {
+      value = await decode(await fs.readFile(PACKAGE));
+      if (metadata?.version === value.version && Date.now() - metadata.checked < CHECK_INTERVAL) {
+        return {value, checked: metadata.checked};
+      }
+    } catch (error) {
+      if (error.code !== 'ENOENT') console.error(`Cannot load cached timetable: ${error.message}`);
+    }
+  }
+  const checked = Date.now();
+  try {
+    const {version} = await (await download('version.json', 15000)).json();
+    if (!value || version !== value.version) {
+      const bytes = new Uint8Array(await (await download('an.db', 120000)).arrayBuffer());
+      const next = await decode(bytes);
+      if (next.version !== version) throw new Error('时刻表数据包与发布版本不一致');
+      await fs.mkdir(CACHE_DIR, {recursive: true});
+      await replaceFile(PACKAGE, bytes);
+      value = next;
+    }
+    await replaceFile(RELEASE, JSON.stringify({version, checked}));
+  } catch (error) {
+    if (!value) throw error;
+    console.error(`Keeping the available timetable: ${error.message}`);
+  }
+  return {value, checked};
+}
+
+export const readTimetable = async () => (await loadTimetable(async bytes => convert(await unzip(bytes)))).value;
 
 const DAY = 1440;
 export const dayClock = minute => `${formatTime(minute % DAY)}${minute >= DAY ? `(+${Math.floor(minute / DAY)})` : ''}`;
@@ -80,7 +101,7 @@ export function withTicketStops(timetable, result) {
       }
       const compare = (a, b) => b.timesMatch - a.timesMatch || b.running - a.running || b.durationMatches - a.durationMatches;
       const [match, next] = candidates.sort(compare);
-      if (!match || (next?.record === match.record && compare(match, next) === 0)) return train;
+      if (!match?.timesMatch || !match.durationMatches || (next?.record === match.record && compare(match, next) === 0)) return train;
       const {record, board, alight} = match;
       return {...train, boardIndex: board, alightIndex: alight, stops: record.s.map(([station, arrive, depart], i) => ({
         station: timetable.name(station), arrive: i ? dayClock(arrive) : null, depart: depart >= 0 ? dayClock(depart) : null,
@@ -90,8 +111,7 @@ export function withTicketStops(timetable, result) {
   });
 }
 
-async function build({bytes, version: release}) {
-  const wasm = fs.readFile(new URL('../web/router.wasm', import.meta.url));
+async function build(bytes) {
   const files = await unzip(bytes);
   const data = convert(files);
   const byName = new Map(), byCode = new Map();
@@ -108,31 +128,37 @@ async function build({bytes, version: release}) {
     walks.add(`${from}-${to}`).add(`${to}-${from}`);
   }
   const network = createNetwork(data);
-  const search = await wasmRouter(network, await wasm);
+  const search = await wasmRouter(network, await fs.readFile(new URL('../web/router.wasm', import.meta.url)));
   const traffic = new Array(data.stations.length).fill(0);
   for (const train of data.trains) for (const stop of train.s) traffic[stop[0]]++;
-  return new Timetable(data.version, release, network, search, byName, byCode, traffic, walks, rollingStockLookup(files),
+  return new Timetable(data.version, network, search, byName, byCode, traffic, walks, rollingStockLookup(files),
     routeLookup(files));
 }
 
 class Timetable {
-  constructor(version, release, network, search, byName, byCode, traffic, walks, rollingStock, route) {
-    Object.assign(this, {version, release, network, search, byName, byCode, traffic, walks, rollingStock, route});
+  constructor(version, network, search, byName, byCode, traffic, walks, rollingStock, route) {
+    Object.assign(this, {version, network, search, byName, byCode, traffic, walks, rollingStock, route});
     this.queue = Promise.resolve();
   }
 
   // Router options for changing station: `walk` minutes between stations the map links on foot, `city` minutes
   // between other stations of one lltskb city group; null turns either off.
-  stationChanges(walk, city) {
+  stationChanges(walk, city, overrides = []) {
     if (walk === null && city === null) return {cityTransfer: null, cityPairs: {}};
     const cityPairs = {};
     this.network.sameCity.forEach((others, from) => {
       for (const to of others) {
         const pair = `${from}-${to}`;
-        if (this.walks.has(pair)) cityPairs[pair] = walk ?? city;
+        if (this.walks.has(pair)) cityPairs[pair] = walk ?? false;
         else if (city === null) cityPairs[pair] = false;
       }
     });
+    for (const {from, to, minutes} of overrides) {
+      const a = this.resolve(from), b = this.resolve(to);
+      if (!this.network.sameCity[a].includes(b)) continue;
+      if ((this.walks.has(`${a}-${b}`) ? walk : city) === null) continue;
+      cityPairs[`${a}-${b}`] = cityPairs[`${b}-${a}`] = minutes ?? false;
+    }
     return {cityTransfer: city ?? walk, cityPairs};
   }
 
@@ -204,9 +230,9 @@ let current = null, checked = 0, refreshing = null;
 export function timetable() {
   if (!current) {
     checked = Date.now();
-    const loading = readPackage().then(pkg => {
-      checked = pkg.checked;
-      return build(pkg);
+    const loading = loadTimetable(build).then(loaded => {
+      checked = loaded.checked;
+      return loaded.value;
     });
     current = loading;
     loading.catch(() => {
@@ -221,9 +247,9 @@ export function timetable() {
 }
 
 async function refresh() {
-  const [running, pkg] = await Promise.all([current, readPackage(true)]);
-  if (pkg.version === running.release) return;
-  const next = await build(pkg);
-  current = Promise.resolve(next);
-  console.error(`Timetable updated to release ${pkg.version}`);
+  const running = await current;
+  const {value} = await loadTimetable(build, running);
+  if (value === running) return;
+  current = Promise.resolve(value);
+  console.error(`Timetable updated to release ${value.version}`);
 }

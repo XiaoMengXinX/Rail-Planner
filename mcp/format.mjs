@@ -340,7 +340,7 @@ function planHtml(plan) {
 // A ticket row unfolds into the train's stops as 12306 lists them: the boarding and alighting stations marked, the
 // stops ridden through in full tone and the others muted.
 function ticketStops(train, {from, to}) {
-  if (!train.stops) return '<p class="notes">离线时刻表里没有这趟车的经停站</p>';
+  if (!train.stops) return '<p class="notes">离线时刻表中没有与本次发到时刻匹配的经停记录</p>';
   const board = train.boardIndex ?? train.stops.findIndex(stop => stop.station === from);
   const alight = train.alightIndex ?? train.stops.findIndex((stop, i) => i > board && stop.station === to);
   const cell = value => value ? escapeHtml(value) : '----';
@@ -373,11 +373,12 @@ function ticketsHtml(result) {
 // Title text and body HTML of a plan_trip or query_tickets result, or of several shown together.
 export function htmlParts(kind, result) {
   if (kind === 'results') {
+    const [first] = result.results;
+    if (result.results.length === 1 && !first.label) return htmlParts(first.kind, first.result);
     const parts = result.results.map(({kind: partKind, result: part, label}) => {
       const {title, heading = title, body} = htmlParts(partKind, part);
       return {heading: label ?? heading, body};
     });
-    if (parts.length === 1 && !result.results[0].label) return htmlParts(result.results[0].kind, result.results[0].result);
     const heading = result.title ?? (parts.length === 1 ? parts[0].heading : parts.map(part => part.heading).join(' / '));
     return {title: heading, body: parts.map(part => `<section class="result-part"><h2>${escapeHtml(part.heading)}</h2>${part.body}</section>`).join('')};
   }

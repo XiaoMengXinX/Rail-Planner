@@ -5,13 +5,12 @@ import {z} from 'zod';
 import {TRAIN_TYPES, dateDay, operates} from '../web/router.mjs';
 import {addDays, daysBetween, formatTime, parseTime, today, weekday} from '../web/dates.mjs';
 import {ticketRow} from '../web/verified-search.mjs';
-import {VIEW_MIME_TYPE, VIEW_URI, buildView} from './app-view.mjs';
+import {APP_INFO, VIEW_MIME_TYPE, VIEW_URI, buildView} from './app-view.mjs';
 import {renderers} from './format.mjs';
 import {findLine, stationSummary} from './geogv.mjs';
 import {SEAT_CHANGE_STOPS, planTrip} from './planner.mjs';
 import {checkQueryDate, fetchCalendar, leftTickets} from './rail12306.mjs';
 import {dayClock, timetable, withTicketStops} from './timetable.mjs';
-import {VIA_CANDIDATES} from './via.mjs';
 
 const DAY = 1440;
 const DEFAULT_ARRIVAL_DAYS = 5;
@@ -23,9 +22,9 @@ const RENUMBERING_RULES = '车次字头规则：2026-11-25 起普速旅客列车
   + 'T 为 300 km/h 动车组（原 300 km/h 的 G、C），K 为 200～250 km/h 动车组（原 D、C），D 为 200 km/h 及以下的动力集中动车组（含原 C 字头动力集中），'
   + 'C 为 200 km/h 及以下城际铁路（含部分原 D、S 字头城际），S 为 160 km/h 及以下市郊/市域列车。同一条线路前后车次字头可能不同，按出行日期选择字头。';
 
-const server = new McpServer({name: 'rail-planner', version: '0.1.0'}, {
+const server = new McpServer(APP_INFO, {
   instructions: '国铁出行规划。时刻表来自路路通离线数据，开行状态、余票和票价查询 12306，列车途经线路来自路路通列车径路，线路资料来自中国铁路地图（cnrail.geogv.org）。'
-    + '规划行程用 plan_trip；车站名不确定时先用 find_stations；需要了解线路走向、车站所在线路或可换乘车站时用 line_info、station_info。\n'
+    + '规划行程用 plan_trip。只说城市时，用 find_stations 选同城候选站，各站 minutes 都为 0，按实际上车站出发、下车站到达。需要了解线路走向、车站所在线路或可换乘车站时用 line_info、station_info。\n'
     + '查询指定车次的经停站、途经线路或联络线时用 train_schedule。\n'
     + 'plan_trip 和 query_tickets 的结果带 resultId。每次回答（包括追问和重新规划）查询完成后，都用 show_results 一次展示要给用户看的结果，不要自己手写行程表或车次表：'
     + '支持 MCP Apps 的客户端显示一张结果卡片，其他客户端得到排好版的文本。\n'
@@ -40,15 +39,13 @@ const format = fallback => z.enum(['json', 'markdown', 'text']).default(fallback
 // searches of a plan return result ids, and the answer shows the results it settles on once.
 server.registerResource('result-view', VIEW_URI, {title: '查询结果', mimeType: VIEW_MIME_TYPE},
   async uri => ({contents: [{uri: uri.href, mimeType: VIEW_MIME_TYPE, text: buildView()}]}));
-const VIEWS = new Set(['results']);
 
 // plan_trip and query_tickets results by id, the oldest dropped beyond KEPT_RESULTS.
 const SHOWN = new Set(['plan', 'tickets']);
 const KEPT_RESULTS = 50;
 const kept = new Map();
-let resultCount = 0;
 function keep(kind, result) {
-  const resultId = `${kind}-${++resultCount}`;
+  const resultId = `${kind}-${crypto.randomUUID()}`;
   kept.set(resultId, {kind, result});
   if (kept.size > KEPT_RESULTS) kept.delete(kept.keys().next().value);
   return resultId;
@@ -56,8 +53,9 @@ function keep(kind, result) {
 
 // `render` names a renderer in format.mjs; tools with one take a `format` parameter.
 function tool(name, description, inputSchema, handler, render) {
-  const schema = render ? {...inputSchema, format: format(VIEWS.has(render) ? 'markdown' : 'json')} : inputSchema;
-  const _meta = VIEWS.has(render) ? {ui: {resourceUri: VIEW_URI}, 'openai/outputTemplate': VIEW_URI} : undefined;
+  const view = render === 'results';
+  const schema = render ? {...inputSchema, format: format(view ? 'markdown' : 'json')} : inputSchema;
+  const _meta = view ? {ui: {resourceUri: VIEW_URI}, 'openai/outputTemplate': VIEW_URI} : undefined;
   server.registerTool(name, {description, inputSchema: schema, annotations: {readOnlyHint: true, openWorldHint: true}, _meta}, async input => {
     try {
       let value = await handler(input);
@@ -87,7 +85,8 @@ function minuteOf(text) {
 
 tool('now', '北京时间的当前日期、时间和星期，用于把“明天”“下周三”换算成日期。', {}, async () => {
   const time = new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'}).format(new Date());
-  return {date: today(), time, weekday: weekday(today())};
+  const date = today();
+  return {date, time, weekday: weekday(date)};
 });
 
 tool('find_stations', '在时刻表中按站名片段、全拼前缀、首字母或电报码查找车站。返回站名、电报码、经停车次数和路路通认定的同城车站。',
@@ -119,7 +118,7 @@ tool('line_info', '线路资料（来自中国铁路地图）：线路类型、�
 
 const endpoint = label => z.array(z.object({
   station: z.string().min(1).describe('站名或电报码'),
-  minutes: z.number().int().min(0).max(600).default(0).describe(`${label}，分钟。用户说的地方有同名车站或是城市名时为 0。只有找不到对应车站的具体地点（地址、景点等）才填写，且要用地图工具（如高德地图 MCP）算出；没有地图工具时不要估算，请用户改说车站名或城市名`),
+  minutes: z.number().int().min(0).max(600).default(0).describe(`${label}，分钟。只说城市时所有候选站均为 0，例如“从沈阳出发”选沈阳、沈阳北时均填 0，无需从沈阳站接驳。指定车站时只用该站，填 0。只有找不到对应车站的具体地点（地址、景点等）才填写，且要用地图工具（如高德地图 MCP）算出；没有地图工具时不要估算，请用户改说车站名或城市名`),
 })).min(1).max(6);
 
 tool('plan_trip',
@@ -127,7 +126,7 @@ tool('plan_trip',
   + '比较离开出发地的时间、抵达目的地的时间和换乘次数。若另一方案出发不早于它、到达不晚于它、换乘不多于它，且至少一项更好，则省去该方案。'
   + '结果附 12306 余票和各席别票价，以及每程经过的线路。'
   + '给出 lines 时，先列线路范围内的方案，再附上范围外但出发更晚、到达更早或换乘更少的方案（inScope 为 false，outside 说明超出的区段）。'
-  + '默认用 12306 余票和开行日历核验开行。方案时刻为出行当天的 HH:MM，(+1) 表示次日。结果中的 window 给出实际查询窗口。',
+  + '默认用 12306 余票和开行日历核验开行。查询余票时按已查区间的车次和发到时刻校正后重新规划。方案时刻为出行当天的 HH:MM，(+1) 表示次日。结果中的 window 给出实际查询窗口。',
   {
     date: isoDate.describe('出发日期 YYYY-MM-DD，限今天起 14 天内'),
     origins: endpoint('从出发地到该站的时间').describe('候选出发站，最多 6 个'),
@@ -139,15 +138,14 @@ tool('plan_trip',
     trainTypes: trainTypes.optional(),
     maxTransfers: z.number().int().min(0).max(8).nullable().default(2).describe('最多换乘次数，0 表示直达，null 表示不限换乘次数'),
     minTransferMinutes: z.number().int().min(0).max(720).default(15).describe('同站换乘最少分钟数'),
-    lines: z.array(z.string().min(1)).optional().describe('优先乘坐的线路范围，每一程的每个区段都要落在其中一项内：'
+    lines: z.array(z.string().min(1)).min(1).optional().describe('优先乘坐的线路范围，每一程的每个区段都要落在其中一项内：'
       + '“城际”指名为“…城际”的线路；“高铁”指高速铁路线（按线路类型，不是车型；用户只说坐高铁时用 trainTypes）；也可写具体线路名，如“珠机城际”“广深港高速”。'
       + '联络线跟随两头连接的线路判断；“未收录线路”和中国铁路地图没有的其他线路，类型未知，C、S 字头车次算城际，G、T 字头车次算高铁，只写线路名时视为在范围内。'
       + '写了具体线路名时，用到这些线路的方案排在前面。省略表示不限线路'),
     alternatives: z.number().int().min(0).max(5).default(2).describe('给出 lines 时，另附的范围外更优方案数量上限'),
     via: z.union([z.string().trim().min(1), z.array(z.string().trim().min(1)).min(1)]).optional()
-      .describe('必经线路。单条用字符串，如“珠机城际”；多条用数组，如 ["武西高速", "郑渝高速"]。'
-        + '每个完整方案都要在实际乘坐的区段上确认经过所有指定线路，顺序不限。不能和 lines 同时使用。'
-        + `单线且限制换乘次数时最多比较 ${VIA_CANDIDATES} 个车次区段`),
+      .describe('必经线路。via 和 lines 写整线名时涵盖各分段，指定分段名只匹配该段。单条用字符串，如“珠机城际”；多条用数组，如 ["武西高速", "郑渝高速"]。'
+        + '每个完整方案都要在实际乘坐的区段上确认经过所有指定线路，顺序不限。不能和 lines 同时使用。'),
     walkTransferMinutes: z.number().int().min(0).max(720).nullable().default(20)
       .describe('中国铁路地图标明可直接换乘的两站之间（如广州南与番禺）的换乘分钟数；null 表示不允许'),
     sameCityTransferMinutes: z.number().int().min(0).max(720).nullable().default(null)
@@ -166,14 +164,12 @@ tool('plan_trip',
       + '查不到余票的区段（如超出预售期）和还没开售的车次（带 saleOpens）不排除。打开时会查询余票并附在结果中'),
     seatChange: z.boolean().default(false).describe('车内换座，用户明确要这种方案时才打开：直达车全程没有余票时，'
       + `在途经站中从中间往两边找最多 ${SEAT_CHANGE_STOPS} 个车站，前后两段都有余票的作为换座站，写在该程的 seatChange。换乘方案不查。打开时会查询余票`),
-    verify: z.boolean().default(true).describe('核验每趟车当天是否开行。查询余票时优先采用余票状态，状态无法确认时查开行日历；只开启 verify 时仅查开行日历。关闭后只按离线时刻表判断，'
+    verify: z.boolean().default(true).describe('核验每趟车当天是否开行。查询余票时优先采用余票状态，状态无法确认时查开行日历；只开启 verify 时仅查开行日历。关闭后跳过开行核验，'
       + '停运车次可能混入；同时关闭 tickets、requireTickets 和 seatChange 时完全不访问 12306'),
   },
   async input => {
     checkQueryDate(input.date);
     if (input.via && input.lines) throw new Error('via 和 lines 不能同时使用');
-    const t = await timetable();
-    const stationsOf = list => list.map(({station, minutes}) => ({id: t.resolve(station), minutes}));
     const leaveAfter = minuteOf(input.leaveAfter);
     const leaveBefore = input.leaveBefore ? minuteOf(input.leaveBefore) : DAY - 1;
     if (leaveBefore < leaveAfter) throw new Error('leaveBefore 早于 leaveAfter');
@@ -185,16 +181,14 @@ tool('plan_trip',
       arriveBefore = offset * DAY + minuteOf(time) + 1;
       if (arriveBefore <= leaveAfter) throw new Error('arriveBy 早于出发时间');
     }
-    const {cityTransfer, cityPairs} = t.stationChanges(input.walkTransferMinutes, input.sameCityTransferMinutes);
-    for (const {from, to, minutes} of input.sameCityPairs ?? []) {
-      const [a, b] = [t.resolve(from), t.resolve(to)];
-      cityPairs[`${a}-${b}`] = cityPairs[`${b}-${a}`] = minutes ?? false;
-    }
+    const t = await timetable();
+    const stationsOf = list => list.map(({station, minutes}) => ({id: t.resolve(station), minutes}));
     return planTrip(t, {
       date: input.date, leaveAfter, leaveBefore, arriveBefore,
       origins: stationsOf(input.origins), destinations: stationsOf(input.destinations),
       types: input.trainTypes ?? TRAIN_TYPES, maxTransfers: input.maxTransfers, minTransfer: input.minTransferMinutes,
-      cityTransfer, cityPairs, strict: input.strict, scope: input.lines, alternatives: input.alternatives,
+      ...t.stationChanges(input.walkTransferMinutes, input.sameCityTransferMinutes, input.sameCityPairs),
+      strict: input.strict, scope: input.lines, alternatives: input.alternatives,
       rank: input.rank, limit: input.limit, tickets: input.tickets || input.seatChange || input.requireTickets, requireTickets: input.requireTickets,
       seatChange: input.seatChange, verify: input.verify, via: input.via,
     });
@@ -211,12 +205,15 @@ tool('train_schedule', '车次时刻表：经停站、到开时刻、里程、�
     const t = await timetable();
     const records = await t.exclusive(network => {
       network.serviceCalendars = new Map();
-      return network.trains.filter(record => record.c.includes(code)).map(record => ({record,
-        offline: date ? operates(network, record, dateDay(date)) : undefined}));
+      const matches = [];
+      network.trains.forEach((record, index) => {
+        if (record.c.includes(code)) matches.push({record, index, offline: date ? operates(network, record, dateDay(date)) : undefined});
+      });
+      return matches;
     });
     if (!records.length) throw new Error(`时刻表中没有车次 ${code}`);
     const shown = date && records.some(item => item.offline) ? records.filter(item => item.offline) : records;
-    return {train: code, ...(date && {date}), records: await Promise.all(shown.map(async ({record, offline}) => {
+    return {train: code, ...(date && {date}), records: await Promise.all(shown.map(async ({record, index, offline}) => {
       let official;
       if (date) {
         try {
@@ -229,7 +226,7 @@ tool('train_schedule', '车次时刻表：经停站、到开时刻、里程、�
       return {
         name: record.n, codes: record.c, validFrom: String(record.f), validTo: String(record.t),
         ...(date && {runsByOfflineRules: offline, official12306: official}),
-        lines: t.sections(t.network.trains.indexOf(record))
+        lines: t.sections(index)
           .map(({lines, ...section}) => ({line: lines.join('/'), ...section})),
         stops: record.s.map(([station, arrival, departure, km, platform, codeIndex], i) => ({
           station: t.name(station),
@@ -247,18 +244,18 @@ tool('show_results', '展示 plan_trip、query_tickets 的结果。支持 MCP Ap
   + '其他客户端得到 format 指定的排版文本。规划过程中的查询不用展示，回答前对最终要给用户看的结果调用一次；'
   + '每个 resultId 是一个独立区块。完整的换乘行程用一次 plan_trip 规划，再展示它的 resultId。',
   {
-    results: z.array(z.string().min(1)).min(1).max(6).describe('要展示的 resultId，按展示顺序'),
+    results: z.array(z.string().min(1)).min(1).max(6).describe('按展示顺序传入 1～6 个 resultId，限本次进程最近 50 个查询结果'),
     title: z.string().trim().min(1).optional().describe('展示两个及以上结果时的总标题，如“漠河 → 海口”；只展示一个结果时不用'),
     labels: z.array(z.string().trim().min(1)).optional().describe('与 results 一一对应的小标题，对比同一段行程的几种走法时用，如“少换乘”“最省钱”'),
   },
   async ({results: ids, title, labels}) => {
-    const missing = ids.filter(id => !kept.has(id));
-    if (missing.length) throw new Error(`找不到结果 ${missing.join('、')}，请重新查询后再展示`);
     if (labels && labels.length !== ids.length) throw new Error('labels 的数量要和 results 相同');
-    const t = await timetable();
     const results = await Promise.all(ids.map(async (id, index) => {
-      const {kind, result} = kept.get(id);
-      return {resultId: id, ...(labels && {label: labels[index]}), kind, result: kind === 'tickets' ? await withTicketStops(t, result) : result};
+      const item = kept.get(id);
+      if (!item) throw new Error(`找不到结果 ${id}，请重新查询后再展示`);
+      const {kind, result} = item;
+      return {resultId: id, ...(labels && {label: labels[index]}), kind,
+        result: kind === 'tickets' ? await withTicketStops(await timetable(), result) : result};
     }));
     return {...(title && {title}), results};
   }, 'results');
@@ -274,6 +271,9 @@ tool('query_tickets', '查询 12306 两站之间某天的余票和各席别票�
   },
   async ({from, to, date, trainTypes: types, departAfter, departBefore}) => {
     checkQueryDate(date);
+    const start = departAfter ? minuteOf(departAfter) : 0;
+    const end = departBefore ? minuteOf(departBefore) : DAY - 1;
+    if (end < start) throw new Error('departBefore 早于 departAfter');
     const t = await timetable();
     const [a, b] = [t.resolve(from), t.resolve(to)];
     if (!t.telecode(a) || !t.telecode(b)) throw new Error('车站缺少 12306 电报码，无法查询余票');
@@ -283,15 +283,18 @@ tool('query_tickets', '查询 12306 两站之间某天的余票和各席别票�
     for (const [index, board] of t.network.departures[a]) {
       const train = t.network.trains[index], stops = train.s, alight = stops.findIndex((stop, i) => i > board && stop[0] === b);
       const code = train.c[stops[board][5]];
-      if (alight < 0 || trains[code]) continue;
+      if (alight < 0 || train.c.some(alias => trains[alias])) continue;
       const row = ticketRow(pairs, t.telecode(a), t.telecode(b), [code, ...train.c], formatTime(stops[board][2] % DAY), formatTime(stops[alight][1] % DAY));
       if (row) trains[code] = row;
     }
     const kind = code => TRAIN_TYPES.includes(code[0]) && /\D/.test(code[0]) ? code[0] : 'O';
     return {from: t.name(a), to: t.name(b), date, trains: Object.entries(trains)
-      .filter(([code, train]) => (!types || types.includes(kind(code)))
-        && (!departAfter || train.departure >= departAfter.padStart(5, '0'))
-        && (!departBefore || train.departure <= departBefore.padStart(5, '0')))
+      .filter(([code, train]) => {
+        if (types && !types.includes(kind(code))) return false;
+        if (!departAfter && !departBefore) return true;
+        const departure = parseTime(train.departure);
+        return departure !== null && departure >= start && departure <= end;
+      })
       .sort(([, x], [, y]) => x.departure.localeCompare(y.departure))
       .map(([code, train]) => ({train: code, ...train}))};
   }, 'tickets');

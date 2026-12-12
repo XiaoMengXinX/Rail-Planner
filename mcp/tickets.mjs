@@ -30,7 +30,7 @@ async function instantiate() {
   wasm.dealloc(pointer, seed.length);
   return {
     prepare: (from, to, date) => call(wasm.prepare, `${from}|${to}|${date}`, Date.now()),
-    parse: (response, body) => call(wasm.parse, `${JSON.stringify([...response.headers])}\n${body}`),
+    parse: (url, response, body) => call(wasm.parse, `${JSON.stringify({url, headers: [...response.headers]})}\n${body}`),
   };
 }
 
@@ -39,7 +39,10 @@ async function instantiate() {
 // left, waitlist?}); `left` is 有 above 20. `from` and `to` must be telecodes and `date` an ISO date inside the
 // presale period.
 export async function fetchLeftTickets(from, to, date) {
-  gateway ??= instantiate();
+  gateway ??= instantiate().catch(error => {
+    gateway = null;
+    throw error;
+  });
   const {prepare, parse} = await gateway;
   // tickets.wasm asks for a second attempt when the answer tells it how to repeat the query.
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -52,7 +55,7 @@ export async function fetchLeftTickets(from, to, date) {
       if (split > 0) cookies.set(pair.slice(0, split).trim(), pair.slice(split + 1).trim());
     }
     if (!response.ok) throw new Error(`12306 余票请求失败（${response.status}）`);
-    const answer = parse(response, await response.text());
+    const answer = parse(url, response, await response.text());
     if (answer.error) throw new Error(answer.error);
     if (!answer.retry) return answer.pairs;
   }
