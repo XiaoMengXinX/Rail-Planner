@@ -7,7 +7,7 @@ import {formatTime, parseTime} from '../web/dates.mjs';
 import {createNetwork, dateDay, operates} from '../web/router.mjs';
 import {wasmRouter} from '../web/router-wasm.mjs';
 import {CACHE_DIR} from './cache.mjs';
-import {linesByStop, mergeSections, transferPairs} from './geogv.mjs';
+import {linesByStop, mergeSections, routeMatcher, transferPairs} from './geogv.mjs';
 
 // The release is synced from lltskb once a day (.github/workflows/sync-lltskb.yml), so it is checked as often.
 const CHECK_INTERVAL = 86400 * 1000;
@@ -138,6 +138,7 @@ async function build(bytes) {
 class Timetable {
   constructor(version, network, search, byName, byCode, traffic, walks, rollingStock, route) {
     Object.assign(this, {version, network, search, byName, byCode, traffic, walks, rollingStock, route});
+    this.matchRoute = routeMatcher(network.trains.map(train => route(train.id)).filter(Boolean));
     this.queue = Promise.resolve();
   }
 
@@ -181,7 +182,7 @@ class Timetable {
     if (!this.lines.has(trainIndex)) {
       const train = this.network.trains[trainIndex];
       this.lines.set(trainIndex, linesByStop(train.s.map(stop => this.name(stop[0])),
-        train.d === false ? undefined : train.s.map(stop => stop[3]), train.c[0], this.route(train.id)));
+        train.d === false ? undefined : train.s.map(stop => stop[3]), train.c[0], this.route(train.id), this.matchRoute));
     }
     return this.lines.get(trainIndex);
   }
