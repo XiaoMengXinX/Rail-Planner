@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {createNetwork,searchWindow,operates,dateDay} from '../web/router.mjs';
-import {searchVerified,installCalendar} from '../web/verified-search.mjs';
+import {searchVerified,installCalendar,ticketRow} from '../web/verified-search.mjs';
 import {normalizeCalendar,fetchServiceCalendar,isKnownCode} from '../lib/service-calendar.mjs';
 const stop=(id,arrival,departure,km)=>[id,arrival,departure,km,'',0];
 const train=(id,codes,stops,more={})=>({id,n:codes.join('/'),c:codes,f:20260101,t:20261231,r:0,s:stops,...more});
@@ -117,14 +117,21 @@ test('a train on sale runs whatever its calendar says, and one 12306 marks stopp
   const fetchCalendar=async(code,date)=>({code,days:{[date]:code==='G98'?'0':'1'}});
   const asked=[];
   const onSale=await searchVerified(source(),query,{fetchCalendar,fetchTickets:async(from,to,date,cities)=>{
-    asked.push([from,to,date,cities]);return {G98:{status:'预订'},G2:{status:'预订'}};
+    asked.push([from,to,date,cities]);return {'AAA-CCC':{G98:{status:'预订'},G2:{status:'预订'}}};
   }});
   assert.equal(onSale.legs[0].name,'G98');assert.equal(onSale.verification.rejected,0);
   assert.deepEqual(asked[0],['AAA','CCC','2026-10-28',['1','3']]);
-  const stopped=await searchVerified(source(),query,{fetchCalendar,fetchTickets:async()=>({G98:{status:'列车停运'},G2:{status:'预订'}})});
+  const stopped=await searchVerified(source(),query,{fetchCalendar,fetchTickets:async()=>({'AAA-CCC':{G98:{status:'列车停运'},G2:{status:'预订'}}})});
   assert.equal(stopped.legs[0].name,'G2');assert.equal(stopped.verification.rejected,1);
   const unknown=await searchVerified(source(),query,{fetchCalendar,fetchTickets:async()=>null});
   assert.equal(unknown.legs[0].name,'G2');
+});
+
+test('a train 12306 lists under another telecode of a station is matched by code and clocks',()=>{
+  const pairs={'AAA-JJJ':{C7861:{departure:'17:40',arrival:'19:28',status:'预订'}},'AAA-CCC':{C7301:{departure:'17:40',arrival:'19:00'}}};
+  assert.equal(ticketRow(pairs,'AAA','CCC',['C7861'],'17:40','19:28'),pairs['AAA-JJJ'].C7861);
+  assert.equal(ticketRow(pairs,'AAA','CCC',['C7861'],'17:40','19:30'),null);
+  assert.equal(ticketRow(pairs,'AAA','CCC',['C7301'],'00:00','00:00'),pairs['AAA-CCC'].C7301);
 });
 
 test('a calendar fetched for the next day preserves a stop confirmed by tickets',async()=>{
@@ -135,7 +142,7 @@ test('a calendar fetched for the next day preserves a stop confirmed by tickets'
   const overnight={...query,arrivalDate:'2026-10-29'};
   assert.equal(searchWindow(network,overnight).found,true);
   const result=await searchVerified(network,overnight,{
-    fetchTickets:async from=>from==='AAA'?{G98:{status:'列车停运'}}:null,
+    fetchTickets:async from=>from==='AAA'?{'AAA-BBB':{G98:{status:'列车停运'}}}:null,
     fetchCalendar:async code=>({code,days:{20261028:'1',20261029:'1'}}),
   });
   assert.equal(result.found,false);

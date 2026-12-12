@@ -1,4 +1,4 @@
-import {addDays} from './dates.mjs';
+import {addDays,formatTime} from './dates.mjs';
 import {searchWindow,expandResult,planResult} from './router.mjs';
 
 const DAY=1440;
@@ -16,18 +16,31 @@ export function installCalendar(network,calendar,strict=false) {
 export const runsByTickets = train => !train ? null : train.status.includes('停运') ? false
   : train.status === '预订' || train.status.endsWith('起售') ? true : null;
 
+// The left-ticket row of a ride from telecode `from` to `to` under one of `codes`, leaving and arriving at the
+// timetable's "HH:MM" clocks, in an answer by "FROM-TO" pair and code. 12306 can list a train under a telecode
+// station_name.js lacks (the western Hainan ring trains reach 三亚 as JUQ, not SEQ); as the answer covers every station
+// of both cities, a train missing from the pair asked is found by code and clocks under the other pairs.
+export function ticketRow(pairs,from,to,codes,departure,arrival) {
+  const asked=pairs?.[`${from}-${to}`],row=asked&&codes.map(code=>asked[code]).find(Boolean);
+  if(row||!pairs)return row??null;
+  for(const trains of Object.values(pairs))for(const code of codes) {
+    if(trains[code]?.departure===departure&&trains[code].arrival===arrival)return trains[code];
+  }
+  return null;
+}
+
 // Whether the train of each leg runs on its day: by the leg's left tickets when `fetchTickets` (from, to, date and
-// the two stations' 12306 cities, giving that pair's trains by code, or null when it cannot tell) shows the train on
+// the two stations' 12306 cities, giving the answer by pair and code, or null when it cannot tell) shows the train on
 // sale or stopped, else by the 12306 calendar, which goes by code alone and can name another train. A day stopped by
 // tickets is kept on the network like a calendar's, for the next search.
 async function checkRunning(network,query,legs,{fetchCalendar,fetchTickets}) {
   const flags=await Promise.all(legs.map(async leg=>{
     const train=network.trains[leg.trainIndex],code=train.c[0],date=addDays(query.date,leg.originDay).replaceAll('-','');
     const [board,alight]=[train.s[leg.board],train.s[leg.alight]],[from,to]=[board[0],alight[0]].map(id=>network.stations[id]);
-    const trains=fetchTickets&&from[3]&&to[3]
+    const pairs=fetchTickets&&from[3]&&to[3]
       ?await fetchTickets(from[3],to[3],addDays(query.date,leg.originDay+Math.floor(board[2]/DAY)),[from[4]||from[3],to[4]||to[3]]).catch(()=>null)
       :null;
-    const runs=runsByTickets(trains?.[train.c[board[5]]]??train.c.map(other=>trains?.[other]).find(Boolean));
+    const runs=runsByTickets(ticketRow(pairs,from[3],to[3],[train.c[board[5]],...train.c],formatTime(board[2]%DAY),formatTime(alight[1]%DAY)));
     if(runs===false) {
       const known=network.serviceCalendars.get(code);
       network.serviceCalendars.set(code,{...known,code,days:{...known?.days,[date]:'0'}});

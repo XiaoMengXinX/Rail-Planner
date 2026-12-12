@@ -3,7 +3,8 @@ import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js';
 import {z} from 'zod';
 import {TRAIN_TYPES, dateDay, operates} from '../web/router.mjs';
-import {addDays, daysBetween, parseTime, today, weekday} from '../web/dates.mjs';
+import {addDays, daysBetween, formatTime, parseTime, today, weekday} from '../web/dates.mjs';
+import {ticketRow} from '../web/verified-search.mjs';
 import {VIEW_MIME_TYPE, VIEW_URI, buildView} from './app-view.mjs';
 import {renderers} from './format.mjs';
 import {findLine, stationSummary} from './geogv.mjs';
@@ -276,7 +277,16 @@ tool('query_tickets', '查询 12306 两站之间某天的余票和各席别票�
     const t = await timetable();
     const [a, b] = [t.resolve(from), t.resolve(to)];
     if (!t.telecode(a) || !t.telecode(b)) throw new Error('车站缺少 12306 电报码，无法查询余票');
-    const trains = (await leftTickets(t.telecode(a), t.telecode(b), date, [t.city(a), t.city(b)]))[`${t.telecode(a)}-${t.telecode(b)}`] ?? {};
+    const pairs = await leftTickets(t.telecode(a), t.telecode(b), date, [t.city(a), t.city(b)]);
+    const trains = {...pairs[`${t.telecode(a)}-${t.telecode(b)}`]};
+    // Trains 12306 lists under another telecode of either station, matched by code and clocks on the timetable.
+    for (const [index, board] of t.network.departures[a]) {
+      const train = t.network.trains[index], stops = train.s, alight = stops.findIndex((stop, i) => i > board && stop[0] === b);
+      const code = train.c[stops[board][5]];
+      if (alight < 0 || trains[code]) continue;
+      const row = ticketRow(pairs, t.telecode(a), t.telecode(b), [code, ...train.c], formatTime(stops[board][2] % DAY), formatTime(stops[alight][1] % DAY));
+      if (row) trains[code] = row;
+    }
     const kind = code => TRAIN_TYPES.includes(code[0]) && /\D/.test(code[0]) ? code[0] : 'O';
     return {from: t.name(a), to: t.name(b), date, trains: Object.entries(trains)
       .filter(([code, train]) => (!types || types.includes(kind(code)))

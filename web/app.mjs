@@ -18,6 +18,7 @@ import * as store from './store.mjs';
 import {addDays, dateLabel, daysBetween, formatTime, isDate, pad, parseTime, today as currentDate} from './dates.mjs';
 import {datePicker, timePicker} from './pickers.mjs';
 import {TRAIN_TYPES, PLAIN_TYPES} from './router.mjs';
+import {ticketRow} from './verified-search.mjs';
 
 // BOTID is defined at build time; local builds turn it off.
 if (BOTID) {
@@ -307,7 +308,7 @@ async function requestCalendar(code, date) {
 }
 
 // 12306 answers a left-ticket query for every pair of stations of the two stations' cities, so one answer, kept by
-// city pair, serves them all. The trains of the pair asked for by code, or null outside the presale period.
+// city pair, serves them all. Trains by "FROM-TO" pair and code, or null outside the presale period.
 const ticketAnswers = new Map();
 async function requestTickets(from, to, date, cities) {
   if (date < today || date > addDays(today, BOOKABLE_DAYS)) return null;
@@ -323,7 +324,7 @@ async function requestTickets(from, to, date, cities) {
     ticketAnswers.set(key, answer);
     answer.catch(() => ticketAnswers.delete(key));
   }
-  return (await ticketAnswers.get(key))[`${from}-${to}`] ?? {};
+  return ticketAnswers.get(key);
 }
 
 async function downloadDatabase(version) {
@@ -761,8 +762,8 @@ async function legFare(query, leg) {
   if (leg.unlisted) return null;
   const [from, to] = [leg.stops[0], leg.stops.at(-1)].map(stop => stations[stop.stationId]);
   if (!from[3] || !to[3]) return null;
-  const trains = await requestTickets(from[3], to[3], addDays(query.date, Math.floor(leg.departure / DAY)), [from[4] || from[3], to[4] || to[3]]);
-  const seats = (trains?.[leg.stops[0].code] ?? leg.codes.map(code => trains?.[code]).find(Boolean))?.seats ?? [];
+  const pairs = await requestTickets(from[3], to[3], addDays(query.date, Math.floor(leg.departure / DAY)), [from[4] || from[3], to[4] || to[3]]);
+  const seats = ticketRow(pairs, from[3], to[3], [leg.stops[0].code, ...leg.codes], formatTime(leg.departure % DAY), formatTime(leg.arrival % DAY))?.seats ?? [];
   return seats.reduce((cheapest, {seat, price}) => !cheapest || price < cheapest.price ? {seat, price} : cheapest, null);
 }
 
