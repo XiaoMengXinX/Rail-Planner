@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
 import {fareMatcher, similarLines} from '../mcp/fare-lines.mjs';
-import {findLine, lineType, linesByStop} from '../mcp/geogv.mjs';
+import {findLine, lineType, linesByStop, routeByStop} from '../mcp/geogv.mjs';
 
 const tables = JSON.parse(fs.readFileSync(new URL('../mcp/data/fare-lines.json', import.meta.url), 'utf8'));
 const kmOn = (table, station) => tables[table].find(([name]) => name === station)[1];
@@ -109,4 +109,13 @@ test('a whole line has a type only when its sections share it, and a bare word o
   assert.equal(findLine('海南环岛高铁').line.type, null);
   assert.equal(findLine('京港高铁').line.type, '高速铁路');
   assert.deepEqual(similarLines('线', ['京沪线', '沪宁高速线']), []);
+});
+
+test('a route leaving a stop twice is matched where the timetable distance fits', () => {
+  const spur = {stations: ['甲', '乙'], km: [0, 5]}, main = {stations: ['甲', '丙', '丁'], km: [0, 7, 67]};
+  const route = [{station: '甲', line: null}, {station: '乙', line: spur}, {station: '甲', line: spur},
+    {station: '丙', line: main}, {station: '丁', line: main}];
+  const stations = nodes => nodes.map(node => node.station);
+  assert.deepEqual(stations(routeByStop(['甲', '丁'], route, [186, 253])[0]), ['甲', '丙', '丁']);
+  assert.deepEqual(stations(routeByStop(['甲', '丁'], route)[0]), ['甲', '乙', '甲', '丙', '丁']);
 });

@@ -127,19 +127,49 @@ export function transferPairs() {
 // trains without one, take the fare-table lines fitting the timetable's distance (fareSections), or 未收录线路.
 // `code`, the train's code, picks between parallel lines at the same distance.
 export function linesByStop(names, mileage, code, route, match) {
+  return routeByStop(names, route, mileage).map((nodes, i) => {
+    if (nodes) return routeParts(nodes, match);
+    const from = names[i], to = names[i + 1];
+    // A step of 0 km between two stations is a gap in the timetable, not a distance.
+    const km = mileage?.[i + 1] > mileage?.[i] ? mileage[i + 1] - mileage[i] : null;
+    return fareSections(from, to, km, lines => byTrainClass(lines, code)) ?? [{from, to, lines: [UNLISTED]}];
+  });
+}
+
+// For each pair of adjacent stops, the route nodes from one stop to the next, or null where the route does not lead
+// from one to the other. A route passing a station twice is matched in order; when the route leaves a stop more than
+// once before reaching the next one (D2987 runs 桂林北, 桂林, 桂林北, 阳朔), `mileage` picks the stretch of the
+// timetable's distance, else the first.
+export function routeByStop(names, route, mileage) {
   const pairs = [];
   let cursor = 0;
   for (let i = 1; i < names.length; i++) {
     const from = names[i - 1], to = names[i];
-    const start = route?.findIndex((node, index) => index >= cursor && node.station === from) ?? -1;
-    const end = start < 0 ? -1 : route.findIndex((node, index) => index > start && node.station === to);
-    if (end >= 0) cursor = end;
-    // A step of 0 km between two stations is a gap in the timetable, not a distance.
     const km = mileage?.[i] > mileage?.[i - 1] ? mileage[i] - mileage[i - 1] : null;
-    pairs.push(end >= 0 ? routeParts(route.slice(start, end + 1), match)
-      : fareSections(from, to, km, lines => byTrainClass(lines, code)) ?? [{from, to, lines: [UNLISTED]}]);
+    let best = null;
+    for (let start = cursor; route && start < route.length; start++) {
+      if (route[start].station !== from) continue;
+      const end = route.findIndex((node, index) => index > start && node.station === to);
+      if (end < 0) break;
+      const nodes = route.slice(start, end + 1), off = km === null ? 0 : Math.abs(routeKm(nodes) - km);
+      if (!best || off < best.off || (Number.isNaN(best.off) && !Number.isNaN(off))) best = {nodes, off, end};
+      if (km === null) break;
+    }
+    if (best) cursor = best.end;
+    pairs.push(best?.nodes ?? null);
   }
   return pairs;
+}
+
+// Fare distance along route nodes, each step measured on the line leading to it; NaN when a line does not list a
+// station, and then any other stretch is preferred.
+function routeKm(nodes) {
+  let total = 0;
+  for (let i = 1; i < nodes.length; i++) {
+    const {stations, km} = nodes[i].line;
+    total += Math.abs(km[stations.indexOf(nodes[i].station)] - km[stations.indexOf(nodes[i - 1].station)]);
+  }
+  return total;
 }
 
 // Of parallel lines, the ones the train class runs on: EMUs take high-speed lines, or else the faster ones (京哈线
