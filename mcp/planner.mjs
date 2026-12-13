@@ -401,7 +401,7 @@ async function collect(request, search, notes, ranked = false) {
 // `input` is validated by the tool: station ids, minutes relative to midnight of `date`, router options.
 // With `scope`, options within those lines come first, followed by up to `alternatives` options outside them
 // that leave later, arrive earlier or change less than every option within. With `via`, every option rides all
-// required lines on its legs.
+// required lines on its legs; with `viaStations` ([{id, transfer}]), it passes or changes trains at every station.
 export async function planTrip(timetable, input) {
   let {via} = input;
   if (Array.isArray(via)) {
@@ -412,8 +412,18 @@ export async function planTrip(timetable, input) {
     }
     via = [...lines.values()];
   }
+  let viaStations;
+  if (input.viaStations?.length) {
+    const ends = new Set([...input.origins, ...input.destinations].map(({id}) => id));
+    const byId = new Map();
+    for (const {id, transfer} of input.viaStations) {
+      if (ends.has(id)) throw new Error(`途经车站“${timetable.name(id)}”不能同时是出发站或到达站`);
+      byId.set(id, Boolean(transfer || byId.get(id)));
+    }
+    viaStations = [...byId].map(([id, transfer]) => ({id, transfer}));
+  }
   if (input.scope) requireLines(timetable, input.scope.filter(item => item !== '城际'));
-  const request = {...input, via, maxTransfers: input.maxTransfers === null ? Infinity : input.maxTransfers};
+  const request = {...input, via, viaStations, maxTransfers: input.maxTransfers === null ? Infinity : input.maxTransfers};
   if (request.tickets) request.ticketLookup = ticketLookup(timetable, input);
   const notes = new Set();
   if (!request.verify) notes.add('未经 12306 开行核验，停运车次可能混入');
@@ -434,6 +444,7 @@ export async function planTrip(timetable, input) {
     timetableVersion: timetable.version,
     ...(request.scope && {scope: request.scope}),
     ...(request.via && {via: request.via}),
+    ...(viaStations && {viaStations: viaStations.map(({id, transfer}) => ({station: timetable.name(id), transfer}))}),
     options,
     ...(notes.size && {notes: [...notes]}),
   };
@@ -447,14 +458,15 @@ export async function planTrip(timetable, input) {
 async function searchChoice(timetable, request, notes) {
   const {scope, rank, limit} = request;
   const checks = checker(timetable, request, notes);
-  const offline = timetable, required = request.via && viaCoverage(timetable, [].concat(request.via), request.types);
+  const offline = timetable, required = (request.via || request.viaStations)
+    && viaCoverage(timetable, [].concat(request.via ?? []), request.viaStations ?? [], request.types);
   let via = required, applied = 0;
   const ranked = rank === 'arrival' || Boolean(via) || request.maxTransfers === Infinity;
   // Lines outside the scope only matter to the scoped search.
   const outside = new Map();
   let scoped, unscoped;
   function prepare() {
-    scoped = scope && planSearch(timetable, scope, outside, checks);
+    scoped = scope && planSearch(timetable, scope, outside, checks, via);
     unscoped = (!scope || request.alternatives) && planSearch(timetable, null, null, checks, via);
   }
   prepare();

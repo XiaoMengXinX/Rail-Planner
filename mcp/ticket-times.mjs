@@ -56,7 +56,7 @@ export async function applyTicketTimes(offline, answers, via, known) {
       if (!ride) {
         // A ticket proves only this section. Its mileage and intermediate stops are unknown.
         const f = Number(date.replaceAll('-', ''));
-        additions.push({n: code, c: [code], f, t: f, d: false, ticketOnly: true,
+        additions.push({n: code, c: [code], f, t: f, d: false, ticketOnly: true, run: `ticket:${code}`,
           s: [[from, times.departure, times.departure, 0, '', 0], [to, times.departure + times.minutes, -1, 0, '', 0]]});
         continue;
       }
@@ -70,7 +70,7 @@ export async function applyTicketTimes(offline, answers, via, known) {
   for (const {index, origin, date, rides} of updates.values()) {
     if (!rides.some(ride => ride.error)) continue;
     const original = base.trains[index], f = Number(date.replaceAll('-', ''));
-    const train = {...original, source: index, f, t: f, x: [], s: original.s.map(stop => stop.slice())};
+    const train = {...original, source: index, run: index, f, t: f, x: [], s: original.s.map(stop => stop.slice())};
     for (const {board, alight, depart, arrive} of rides) {
       const {s} = train;
       s[board][2] = depart;

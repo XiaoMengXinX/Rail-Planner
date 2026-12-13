@@ -154,6 +154,11 @@ tool('plan_trip',
     via: z.union([z.string().trim().min(1), z.array(z.string().trim().min(1)).min(1)]).optional()
       .describe('必经线路。via 和 lines 写整线名时涵盖各分段，指定分段名只匹配该段。单条用字符串，如“珠机城际”；多条用数组，如 ["武西高速", "郑渝高速"]。'
         + '每个完整方案都要在实际乘坐的区段上确认经过所有指定线路，顺序不限，其余路段不限线路。只接受具体线路名，不接受“城际”。不能和 lines 同时使用。'),
+    viaStations: z.array(z.object({
+      station: z.string().trim().min(1),
+      transfer: z.boolean().default(false).describe('true：要在该站换乘，即有一程在该站下车或上车；允许换站时，从该站换到同城车站或从同城车站换到该站也算'),
+    })).min(1).optional().describe('必经车站，补充 via 的途经要求，可以和 via 或 lines 同时使用。transfer 为 false 时，只要有一程在乘坐区间内经过该站即可，停不停站都行（没有列车径路的车次按停站判断）。'
+      + '多个车站不分先后，不能是出发站或到达站。要求一定在该站本站上下车时，把 walkTransferMinutes 和 sameCityTransferMinutes 设为 null'),
     walkTransferMinutes: z.number().int().min(0).max(720).nullable().default(20)
       .describe('中国铁路地图标明可直接换乘的两站之间（如广州南与番禺）的换乘分钟数；null 表示不允许'),
     sameCityTransferMinutes: z.number().int().min(0).max(720).nullable().default(null)
@@ -199,6 +204,7 @@ tool('plan_trip',
       strict: input.strict, scope: input.lines, alternatives: input.alternatives,
       rank: input.rank, limit: input.limit, tickets: input.tickets || input.seatChange || input.requireTickets, requireTickets: input.requireTickets,
       seatChange: input.seatChange, verify: input.verify, via: input.via,
+      viaStations: input.viaStations?.map(({station, transfer}) => ({id: t.resolve(station), transfer})),
     });
   }, 'plan');
 

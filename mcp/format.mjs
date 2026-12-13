@@ -146,12 +146,14 @@ function planSummary(plan) {
   return {listed: within, outside};
 }
 
-const viaText = plan => [].concat(plan.via).join('、');
+// Required lines, then required stations, as 途经 lists them.
+const viaText = plan => [...[].concat(plan.via ?? []),
+  ...(plan.viaStations ?? []).map(({station, transfer}) => `${station}站${transfer ? '换乘' : ''}`)].join('、');
 
 function planMarkdown(plan) {
   const parts = [`## ${planTitle(plan)}`];
   if (plan.scope) parts.push(`线路范围：${plan.scope.join('、')}`);
-  if (plan.via?.length) parts.push(`途经线路：${viaText(plan)}`);
+  if (viaText(plan)) parts.push(`途经：${viaText(plan)}`);
   const {listed, outside} = planSummary(plan);
   if (listed.length) parts.push(table(...comparison(plan, listed)), ...outside);
   for (const [option, index] of listed) {
@@ -164,7 +166,7 @@ function planMarkdown(plan) {
 function planText(plan) {
   const lines = [planTitle(plan)];
   if (plan.scope) lines.push(`线路范围：${plan.scope.join('、')}`);
-  if (plan.via?.length) lines.push(`途经线路：${viaText(plan)}`);
+  if (viaText(plan)) lines.push(`途经：${viaText(plan)}`);
   const {listed, outside} = planSummary(plan);
   for (const [option, index] of listed) {
     lines.push('', optionTitle(option, index), ...optionFacts(option));
@@ -315,8 +317,8 @@ function planHtml(plan) {
   }
   // With no option within the lines, the options outside them take the main list, as in planSummary, under a note.
   const [listed, folded] = within.length ? [within, outside] : [outside, []];
-  const scope = plan.scope?.length ? `<span>${escapeHtml(plan.scope.join('、'))}${within.length ? '' : '：范围内没有方案，以下为范围外方案'}</span>`
-    : plan.via?.length ? `<span>途经${escapeHtml(viaText(plan))}</span>` : '';
+  const scope = (plan.scope?.length ? `<span>${escapeHtml(plan.scope.join('、'))}${within.length ? '' : '：范围内没有方案，以下为范围外方案'}</span>` : '')
+    + (viaText(plan) ? `<span>途经${escapeHtml(viaText(plan))}</span>` : '');
   return `<div class="plan-results">
   <p class="plan-meta"><time datetime="${escapeHtml(plan.date)}">${escapeHtml(plan.date)}</time>${scope}</p>
   ${listed.length ? `<div class="trip-list">

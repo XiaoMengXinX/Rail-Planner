@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {fareMatcher} from '../mcp/fare-lines.mjs';
-import {linesByStop, mergeSections} from '../mcp/geogv.mjs';
+import {linesByStop, mergeSections, routeByStop} from '../mcp/geogv.mjs';
 import {planTrip} from '../mcp/planner.mjs';
 import {createNetwork, searchWindow} from '../web/router.mjs';
 
 const date = '2026-12-13';
 const stop = (id, time, km = id * 10) => [id, time, time, km, '', 0];
-const service = (number, stops, lines = []) => ({
-  id: number, n: `G${number}`, c: [`G${number}`], f: 20261213, t: 20261213, r: 0, s: stops, lines,
+// `passes` lists, for each pair of adjacent stops, the stations the train passes between them without stopping.
+const service = (number, stops, lines = [], passes = []) => ({
+  id: number, n: `G${number}`, c: [`G${number}`], f: 20261213, t: 20261213, r: 0, s: stops, lines, passes,
 });
 
 function plan(stationCount, trains, changes = {}, groups = []) {
@@ -16,7 +17,13 @@ function plan(stationCount, trains, changes = {}, groups = []) {
   const name = i => network.stations[i][0];
   const stopLines = i => trains[i].s.slice(1).map(([to], j) => (trains[i].lines[j] ?? [])
     .map(part => ({from: name(trains[i].s[j][0]), to: name(to), ...part})));
-  const timetable = {network, name, stopLines, sections: (i, board = 0, alight) => mergeSections(stopLines(i).slice(board, alight).flat()),
+  const route = id => {
+    const train = trains.find(other => other.id === id);
+    return train.s.flatMap(([station], j) => [...j ? train.passes[j - 1] ?? [] : [], name(station)]).map(station => ({station}));
+  };
+  const stopPasses = i => routeByStop(trains[i].s.map(([station]) => name(station)), route(trains[i].id))
+    .map(nodes => nodes.slice(1).map(node => node.station));
+  const timetable = {network, name, stopLines, route, stopPasses, sections: (i, board = 0, alight) => mergeSections(stopLines(i).slice(board, alight).flat()),
     search: (query, options) => searchWindow(network, query, options), searchFor: other => (query, options) => searchWindow(other, query, options), exclusive: fn => fn(), rollingStock: () => null};
   return planTrip(timetable, {date, origins: [{id: 0, minutes: 0}], destinations: [{id: stationCount - 1, minutes: 0}],
     leaveAfter: 0, leaveBefore: 1439, arriveBefore: 1440, maxTransfers: 2, minTransfer: 15,
@@ -313,4 +320,70 @@ test('options outside the lines alone carry no gains over options that do not ex
   ];
   const {options} = await plan(4, trains, {scope: ['乙线'], alternatives: 1, via: undefined});
   assert.deepEqual(options.map(option => [option.legs[0].train, option.inScope, option.gains]), [['G1', false, undefined]]);
+});
+
+test('a required station counts when a ridden train passes it, stopping there or not', async () => {
+  const trains = [
+    service(1, [stop(0, 480), stop(2, 520)], [], [['站1']]),
+    service(2, [stop(0, 480), stop(1, 500), stop(2, 530)]),
+    service(3, [stop(0, 490), stop(2, 510)]),
+  ];
+  const passing = await plan(3, trains.slice(0, 3), {via: undefined, viaStations: [{id: 1}], maxTransfers: 0});
+  assert.deepEqual(passing.options.map(o => o.legs[0].train), ['G1']);
+  assert.deepEqual(passing.viaStations, [{station: '站1', transfer: false}]);
+  const stopping = await plan(3, trains.slice(1, 3), {via: undefined, viaStations: [{id: 1}], maxTransfers: 0});
+  assert.deepEqual(stopping.options.map(o => o.legs[0].train), ['G2']);
+  const beyond = await plan(3, [trains[2], service(4, [stop(0, 470), stop(2, 500), stop(1, 520)])],
+    {via: undefined, viaStations: [{id: 1}], maxTransfers: 0});
+  assert.deepEqual(beyond.options, []);
+});
+
+test('a transfer station needs a change of trains there, also across a station change', async () => {
+  const trains = [
+    service(1, [stop(0, 480), stop(1, 510), stop(3, 530)]),
+    service(2, [stop(0, 480), stop(1, 500)]),
+    service(3, [stop(1, 520), stop(3, 560)]),
+  ];
+  const {options} = await plan(4, trains, {via: undefined, viaStations: [{id: 1, transfer: true}], limit: 3});
+  assert.deepEqual(options.map(o => o.legs.map(leg => leg.train)), [['G2', 'G3']]);
+  const walking = [
+    service(4, [stop(0, 480), stop(1, 500), stop(3, 560)]),
+    service(5, [stop(2, 520), stop(3, 540)]),
+  ];
+  for (const viaStations of [[{id: 1, transfer: true}], [{id: 2, transfer: true}]]) {
+    const changed = await plan(4, walking, {via: undefined, viaStations, cityTransfer: 10}, [[1, 2]]);
+    assert.deepEqual(changed.options.map(o => o.legs.map(leg => leg.train)), [['G4', 'G5']]);
+  }
+  const fixed = await plan(4, walking, {via: undefined, viaStations: [{id: 1, transfer: true}]}, [[1, 2]]);
+  assert.deepEqual(fixed.options, []);
+});
+
+test('required stations combine with required lines and cannot be an end of the journey', async () => {
+  const trains = [
+    service(1, [stop(0, 480), stop(1, 500), stop(2, 520)], [[{lines: ['甲线']}], [{lines: ['乙线']}]]),
+    service(2, [stop(0, 485), stop(2, 515)], [[{lines: ['甲线']}, {lines: ['乙线']}]]),
+  ];
+  const {options} = await plan(3, trains, {viaStations: [{id: 1}], maxTransfers: 0});
+  assert.deepEqual(options.map(o => o.legs[0].train), ['G1']);
+  await assert.rejects(plan(3, trains, {viaStations: [{id: 2}]}), /不能同时是出发站或到达站/);
+});
+
+test('getting off and back on the same train does not count as changing trains', async () => {
+  const trains = [service(1, [stop(0, 480), [1, 500, 530, 10, '', 0], stop(2, 560)])];
+  const {options} = await plan(3, trains, {via: undefined, viaStations: [{id: 1, transfer: true}]});
+  assert.deepEqual(options, []);
+  const moved = [service(2, [stop(0, 480), stop(1, 500), stop(2, 540), stop(3, 570)])];
+  const changed = await plan(4, moved, {via: undefined, viaStations: [{id: 1, transfer: true}], cityTransfer: 10}, [[1, 2]]);
+  assert.deepEqual(changed.options, []);
+  // Leaving a train for a faster one and getting back on it further on only collects a change at the station where it
+  // is caught up with. A required line ridden in between counts: a loop train caught up with across a cut-off line.
+  const overtaken = [service(5, [stop(0, 480), stop(1, 500), stop(2, 600), stop(3, 640)]),
+    service(6, [stop(1, 520), stop(2, 560)], [[{lines: ['甲线']}]])];
+  assert.deepEqual((await plan(4, overtaken, {via: undefined, viaStations: [{id: 2, transfer: true}]})).options, []);
+  const across = await plan(4, overtaken, {via: '甲线'});
+  assert.deepEqual(across.options.map(o => o.legs.map(leg => leg.train)), [['G5', 'G6', 'G5']]);
+  // Records split from one run by ticket times share train.run.
+  const split = [{...service(3, [stop(0, 480), stop(1, 500)]), run: 7}, {...service(4, [stop(1, 520), stop(2, 540)]), run: 7}];
+  assert.deepEqual((await plan(3, split, {via: undefined, viaStations: [{id: 1, transfer: true}]})).options, []);
+  assert.equal((await plan(3, split, {via: undefined, viaStations: [{id: 1}]})).options.length, 1);
 });

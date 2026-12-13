@@ -13,7 +13,7 @@ rail-planner MCP 提供以下工具。参数名要和下表完全一致；客户
 | `find_stations` | 按站名片段、拼音或电报码找车站 | `keyword` | 无 |
 | `station_info` | 车站所在线路、相邻站、可换乘车站、同城车站 | `station` | 无 |
 | `line_info` | 运价里程表的站序和运价里程（分段线路列出各段），附地图的线路类型、设计速度 | `line` | 无 |
-| `plan_trip` | 多候选站、带换乘的行程规划，附开行核验、余票、票价和经过的线路 | `date`、`origins`、`destinations` | `leaveAfter`、`leaveBefore`、`arriveBy`、`trainTypes`、`lines`、`via`、`alternatives`、`maxTransfers`、`minTransferMinutes`、`walkTransferMinutes`、`sameCityTransferMinutes`、`sameCityPairs`、`rank`、`limit`、`tickets`、`requireTickets`、`seatChange`、`verify`、`strict`、`format` |
+| `plan_trip` | 多候选站、带换乘的行程规划，附开行核验、余票、票价和经过的线路 | `date`、`origins`、`destinations` | `leaveAfter`、`leaveBefore`、`arriveBy`、`trainTypes`、`lines`、`via`、`viaStations`、`alternatives`、`maxTransfers`、`minTransferMinutes`、`walkTransferMinutes`、`sameCityTransferMinutes`、`sameCityPairs`、`rank`、`limit`、`tickets`、`requireTickets`、`seatChange`、`verify`、`strict`、`format` |
 | `train_schedule` | 某车次的经停时刻、累计里程和途经线路，可核验某天是否开行（`date` 是列车始发日期，跨夜车次日上车时填前一天） | `train` | `date`、`format` |
 | `query_tickets` | 两站间某天的 12306 余票和票价 | `from`、`to`、`date` | `trainTypes`、`departAfter`、`departBefore`、`format` |
 | `show_results` | 一次展示最终要给用户看的 `plan_trip`、`query_tickets` 结果，支持 MCP Apps 的客户端显示结果卡片 | `results` | `title`、`labels`、`format` |
@@ -44,7 +44,7 @@ rail-planner MCP 提供以下工具。参数名要和下表完全一致；客户
 
 ## 2. 车型和线路
 
-`plan_trip` 有三种方式表达可乘范围：`trainTypes` 可以和另外两种同时用，`lines` 和 `via` 不能同时用。
+`plan_trip` 用四个参数表达车型、线路和途经车站的要求：`trainTypes` 和 `viaStations` 可以和其他参数同时用，`lines` 和 `via` 不能同时用。
 
 - `trainTypes` 按车次字头过滤，“坐高铁”“坐城际”“坐普速”这类按车型的要求都用它，范围外的车次不会出现。“只坐城际”用 `"CS"`，“只坐普速”用 `"ZNV"`。日常说的“高铁”“动车”泛指动车组列车，不区分字头：“只坐高铁”“只坐动车”“不坐绿皮车”都用 `trainTypes: "GTKDCS"`，把城际和市郊动车组也算进去。只有用户明确说字头或速度等级时才缩小范围，例如“只坐 G 字头”用 `"G"`，“只坐 350 的”在 2026-12-28 起用 `"G"`。字头不决定线路：`"CS"` 会包含走高铁线的 C 字头车，也会漏掉走城际线的 G、T 车（2026-12-28 起京津城际开 T 字头）。
 - `lines` 是优先乘坐的线路范围，按线路名判断，适合“全程走城际线路”“只坐广深港高速和珠机城际”这类整段行程都限定线路的要求。每一程的每个区段都要落在其中一项内，所以起终点不在这些线路上时，范围内会没有方案；只要求途中经过某条线、其余路段不限时用 `via`。
@@ -56,6 +56,7 @@ rail-planner MCP 提供以下工具。参数名要和下表完全一致；客户
   给出 `lines` 后，结果先列范围内的方案，再附上最多 `alternatives` 个（默认 2）范围外的更优方案，即出发更晚、到达更早或换乘更少的方案。这些方案的 `inScope` 为 `false`，`outside` 列出超出范围的区段，`gains` 说明它好在哪里：`arrivesEarlierMinutes` 是比同时或更晚出发的范围内方案早到的分钟数，`leavesLaterMinutes` 是比同时或更早到达的范围内方案晚出发的分钟数，`lastDeparture`、`firstArrival` 表示范围内没有这么晚出发或这么早到达的方案，`fewerTransfers` 表示比同等时间的范围内方案换乘少。范围外方案更好时，要主动告诉用户好在哪里，并说明它走了哪条线。
 
 - `via` 是必经线路，适合“想坐一段珠机城际”“经过武西高速和郑渝高速”这类途经要求，其余路段不限。单条可用字符串 `"珠机城际"`，多条用数组，例如 `["武西高速", "郑渝高速"]`。每个完整方案都要在实际乘坐的区段上经过所有指定线路，顺序不限。把用户的起终点和所有必经线路放进同一次 `plan_trip`，然后用该 `resultId` 调用 `show_results` 展示整段换乘行程。`via` 和 `lines` 不能同时使用。
+- `viaStations` 是必经车站，补充 `via` 的途经要求，可以和 `trainTypes` 同时用，也可以搭配 `lines` 或 `via` 其中之一，例如 `[{"station": "武汉", "transfer": true}]`。`transfer` 默认为 `false`，表示只要有一程在乘坐区间内经过该站即可，停不停站都行；没有列车径路的车次只按停站判断。用户说“在武汉换乘”“中途在武汉转车”时写 `transfer: true`，方案要有一程在该站下车或上车。允许换站时（`walkTransferMinutes` 默认开启），从该站换到可直接换乘的车站或同城车站也算；用户要求一定在该站本站上下车时，把 `walkTransferMinutes` 和 `sameCityTransferMinutes` 设为 `null`。多个车站不分先后，不能是出发站或到达站。
 
 `lines` 和 `via` 写整线名时涵盖各分段，指定分段时用完整分段名，例如“海南环岛高速线西段”。“广东城际”这类按地区的说法，用 `lines: ["城际"]` 加上广东省内的起讫站即可。拿不准一条线叫什么时，用 `line_info` 或 `station_info` 查。有些线路是地图上画了、车站接口却没收录的，例如琶莲城际线；这些线路由时刻表里程核实后补入，`station_info`、`line_info` 会标出 `source`，用户追问线路来源时说明这一点。
 

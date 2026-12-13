@@ -62,18 +62,33 @@ function viaTrains(timetable, via, types) {
   return trains;
 }
 
-// Line membership for each adjacent pair of stops, before any departure dates are considered.
-export function viaCoverage(timetable, lines, types) {
-  const byTrain = new Map();
+// What a journey must cover, one bit per required line and then per required station, and where it covers it: `byTrain`
+// gives each train's adjacent stop pairs the bits they cover, `at` each station the bits covered by changing trains
+// there. A train passing a station covers it on the stop pair that reaches it, stopping there or not; a transfer
+// station is covered only by changing trains at it, including leaving it for another station or arriving from one.
+export function viaCoverage(timetable, lines, stations, types) {
+  const byTrain = new Map(), at = new Map();
+  const mark = (index, stop, bit) => {
+    if (!byTrain.has(index)) byTrain.set(index, Array(timetable.network.trains[index].s.length - 1).fill(0n));
+    byTrain.get(index)[stop] |= bit;
+  };
   lines.forEach((line, i) => {
     const bit = 1n << BigInt(i);
     for (const [index, ranges] of viaTrains(timetable, line, types)) {
-      if (!byTrain.has(index)) byTrain.set(index, Array(timetable.network.trains[index].s.length - 1).fill(0n));
-      const sections = byTrain.get(index);
       for (const [first, last] of ranges) {
-        for (let stop = first; stop < last; stop++) sections[stop] |= bit;
+        for (let stop = first; stop < last; stop++) mark(index, stop, bit);
       }
     }
   });
-  return {all: (1n << BigInt(lines.length)) - 1n, byTrain};
+  stations.forEach(({id, transfer}, i) => {
+    const bit = 1n << BigInt(lines.length + i);
+    at.set(id, (at.get(id) ?? 0n) | bit);
+    if (transfer) return;
+    const name = timetable.name(id);
+    timetable.network.trains.forEach((train, index) => {
+      if (!train.s.some(stop => stop[0] === id) && !timetable.route(train.id)?.some(node => node.station === name)) return;
+      timetable.stopPasses(index).forEach((passed, stop) => { if (passed.includes(name)) mark(index, stop, bit); });
+    });
+  });
+  return {all: (1n << BigInt(lines.length + stations.length)) - 1n, byTrain, at};
 }

@@ -144,8 +144,8 @@ function remainingBound(network, to, mode, types, cityTransfer, cityPairs) {
 }
 
 const viaBoundCache=new WeakMap();
-// Lower bound to the destination through each line in isolation. The maximum of the uncovered lines' bounds
-// stays admissible even if several lines can be ridden by the same train.
+// Lower bound to the destination through each required line or station in isolation. The maximum of the uncovered
+// ones' bounds stays admissible even if several can be covered by the same train.
 function viaBounds(network, via, bound, mode, types, cityTransfer, cityPairs) {
   if(!viaBoundCache.has(via))viaBoundCache.set(via,new WeakMap());
   const cache=viaBoundCache.get(via);
@@ -161,6 +161,7 @@ function viaBounds(network, via, bound, mode, types, cityTransfer, cityPairs) {
         if(cost<distances[from[0]]){distances[from[0]]=cost;seeds.add(from[0]);}
       }
     }
+    for(const [station,bits] of via.at)if((bits&bit)&&bound[station]<distances[station]){distances[station]=bound[station];seeds.add(station);}
     extendBound(network,network.reverse[mode],distances,seeds,mode,types,cityTransfer,cityPairs);
     result.push({bit,distances});
   }
@@ -187,7 +188,7 @@ export function searchWindow(network, query, options={}) {
   const byArrival=!byDistance&&rank==='arrival';
   const usesKm=byDistance||(!rank&&!via);
   function covers(a,b) {
-    if(via&&(a.via&b.via)!==b.via)return false;
+    if(via&&((a.via|a.pending)&(b.via|b.pending))!==(b.via|b.pending))return false;
     // For earliest arrival, departure and transfer count break a tie before mileage.
     const compareKm=usesKm||(byArrival&&a.start===b.start&&a.legs===b.legs);
     return !compareKm||a.km<=b.km;
@@ -216,7 +217,7 @@ export function searchWindow(network, query, options={}) {
     if(c.station!==to&&c.legs===maxLegs)return;
     if(via&&(c.station===from||(c.station===to&&c.via!==via.all)))return;
     let remaining=bound[c.station];
-    for(const {bit,distances} of requiredBounds)if(!(c.via&bit))remaining=Math.max(remaining,distances[c.station]);
+    for(const {bit,distances} of requiredBounds)if(!((c.via|c.pending)&bit))remaining=Math.max(remaining,distances[c.station]);
     c.estimate=primary(c)+remaining;
     if(remaining===Infinity||c.estimate>bestPrimary||(!byDistance&&c.time+remaining>=deadline))return;
     const frontier=frontiers[c.station];
@@ -234,10 +235,20 @@ export function searchWindow(network, query, options={}) {
     frontier.push(c);queue.push(c);
     if(c.station===to)bestPrimary=Math.min(bestPrimary,primary(c));
   }
+  const ridden=(label,run)=>{
+    for(;label;label=label.parent)if(label.run===run)return true;
+    return false;
+  };
   function ride(trainIndex,board,departure,originDay,parent) {
     const train=network.trains[trainIndex],start=parent?.start??departure;
+    // A run is the train of one origin day; records split from one by ticket times (train.run) share it. Boarding
+    // another run after a change covers what changing trains at the boarding station, and at the station left for
+    // it (pending), covers. Getting back on a run ridden before does not: it only continues that run, whether just
+    // left or caught up with on another train, though what the trains in between covered counts.
+    const run=via&&`${train.run??trainIndex}:${originDay}`;
     const sections=via?.byTrain.get(trainIndex);
     let covered=parent?.via??0n;
+    if(via&&parent&&!ridden(parent,run))covered|=parent.pending|(via.at.get(train.s[board][0])??0n);
     for(let alight=board+1;alight<train.s.length;alight++) {
       const stop=train.s[alight],arrival=stop[1]+originDay*DAY;
       if(arrival>=deadline)break;
@@ -245,7 +256,7 @@ export function searchWindow(network, query, options={}) {
       if(sections)covered|=sections[alight-1];
       if(arrival>=departure&&(train.d===false||km>=0)) {
         keep({station:stop[0],time:arrival,start,via:covered,km:train.d===false?Infinity:(parent?.km??0)+km,
-          legs:(parent?.legs??0)+1,parent,dead:false,
+          legs:(parent?.legs??0)+1,parent,dead:false,run,pending:0n,
           leg:{trainIndex,board,alight,originDay,departure,arrival,km:train.d===false?null:km}});
       }
       if(via&&(stop[0]===from||stop[0]===to))break;
@@ -284,7 +295,8 @@ export function searchWindow(network, query, options={}) {
     for(const station of network.sameCity[current.station]) {
       const move=moveCost(cityTransfer,cityPairs,current.station,station);
       if(move===false||current.time+move>=deadline||station===to||!network.departures[station].length)continue;
-      keep({...current,station,time:current.time+move,parent:current,leg:null,moved:true,dead:false});
+      keep({...current,station,time:current.time+move,parent:current,leg:null,moved:true,dead:false,
+        pending:via?.at.get(current.station)??0n});
     }
   }
   return {found:false};

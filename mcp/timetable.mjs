@@ -8,7 +8,7 @@ import {createNetwork, dateDay, operates} from '../web/router.mjs';
 import {createSearch} from '../web/router-wasm.mjs';
 import {CACHE_DIR} from './cache.mjs';
 import {fareMatcher} from './fare-lines.mjs';
-import {linesByStop, mergeSections, transferPairs} from './geogv.mjs';
+import {linesByStop, mergeSections, routeByStop, transferPairs} from './geogv.mjs';
 
 // The release is synced from lltskb once a day (.github/workflows/sync-lltskb.yml), so it is checked as often.
 const CHECK_INTERVAL = 86400 * 1000;
@@ -211,6 +211,14 @@ class Timetable {
         train.d === false ? undefined : train.s.map(stop => stop[3]), train.c[0], this.route(train.id), this.matchRoute));
     }
     return this.lines.get(trainIndex);
+  }
+
+  // For each pair of adjacent stops, the stations and junctions the train passes after the first stop, up to and
+  // including the next one. Without a route between them, only the next stop.
+  stopPasses(trainIndex) {
+    const train = this.network.trains[trainIndex], names = train.s.map(stop => this.name(stop[0]));
+    const mileage = train.d === false ? undefined : train.s.map(stop => stop[3]);
+    return routeByStop(names, this.route(train.id), mileage).map((nodes, i) => nodes?.slice(1).map(node => node.station) ?? [names[i + 1]]);
   }
 
   name(id) { return this.network.stations[id][0]; }
