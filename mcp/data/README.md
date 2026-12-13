@@ -2,10 +2,10 @@
 
 | 文件 | 内容 | 来源 | 生成脚本 |
 | --- | --- | --- | --- |
-| `fare-lines.json` | 线路、站序和运价里程 | 《铁路客运运价里程表》 | `scripts/crawl-fare-lines.mjs` |
-| `geogv.json` | 时刻表车站所在线路、可换乘车站、线路站序和里程 | 中国铁路地图 | `scripts/crawl-geogv.mjs` |
-| `geogv-connections.json` | 从地图矢量瓦片识别的联络线和接轨位置 | 中国铁路地图 | `scripts/crawl-geogv-connections.mjs` |
-| `geogv-tile-lines.json` | 车站接口未收录、瓦片上画出的线路及车站关联 | 中国铁路地图 | `scripts/crawl-geogv-tile-lines.mjs` |
+| `fare-lines.json` | 线路、站序和运价里程 | 《铁路客运运价里程表》 | `mcp/scripts/crawl-fare-lines.mjs` |
+| `geogv.json` | 时刻表车站所在线路、可换乘车站、线路站序和里程 | 中国铁路地图 | `mcp/scripts/crawl-geogv.mjs` |
+| `geogv-connections.json` | 从地图矢量瓦片识别的联络线和接轨位置 | 中国铁路地图 | `mcp/scripts/crawl-geogv-connections.mjs` |
+| `geogv-tile-lines.json` | 车站接口未收录、瓦片上画出的线路及车站关联 | 中国铁路地图 | `mcp/scripts/crawl-geogv-tile-lines.mjs` |
 
 `fare-lines.json` 是《铁路客运运价里程表》的线路、站序和运价里程，不属于下面的 CC BY-SA 4.0 改编数据。
 
