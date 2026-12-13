@@ -368,20 +368,21 @@ test('required stations combine with required lines and cannot be an end of the 
   await assert.rejects(plan(3, trains, {viaStations: [{id: 2}]}), /不能同时是出发站或到达站/);
 });
 
-test('getting off and back on the same train does not count as changing trains', async () => {
+test('getting back on the train just left does not count as changing trains, catching up with it does', async () => {
   const trains = [service(1, [stop(0, 480), [1, 500, 530, 10, '', 0], stop(2, 560)])];
   const {options} = await plan(3, trains, {via: undefined, viaStations: [{id: 1, transfer: true}]});
   assert.deepEqual(options, []);
   const moved = [service(2, [stop(0, 480), stop(1, 500), stop(2, 540), stop(3, 570)])];
   const changed = await plan(4, moved, {via: undefined, viaStations: [{id: 1, transfer: true}], cityTransfer: 10}, [[1, 2]]);
   assert.deepEqual(changed.options, []);
-  // Leaving a train for a faster one and getting back on it further on only collects a change at the station where it
-  // is caught up with. A required line ridden in between counts: a loop train caught up with across a cut-off line.
+  // Catching up with a train on a faster one and getting back on it is a change: a loop train caught up with across a
+  // cut-off line.
   const overtaken = [service(5, [stop(0, 480), stop(1, 500), stop(2, 600), stop(3, 640)]),
     service(6, [stop(1, 520), stop(2, 560)], [[{lines: ['甲线']}]])];
-  assert.deepEqual((await plan(4, overtaken, {via: undefined, viaStations: [{id: 2, transfer: true}]})).options, []);
-  const across = await plan(4, overtaken, {via: '甲线'});
-  assert.deepEqual(across.options.map(o => o.legs.map(leg => leg.train)), [['G5', 'G6', 'G5']]);
+  for (const changes of [{viaStations: [{id: 2, transfer: true}]}, {via: '甲线'}]) {
+    const {options} = await plan(4, overtaken, {via: undefined, ...changes});
+    assert.deepEqual(options.map(o => o.legs.map(leg => leg.train)), [['G5', 'G6', 'G5']]);
+  }
   // Records split from one run by ticket times share train.run.
   const split = [{...service(3, [stop(0, 480), stop(1, 500)]), run: 7}, {...service(4, [stop(1, 520), stop(2, 540)]), run: 7}];
   assert.deepEqual((await plan(3, split, {via: undefined, viaStations: [{id: 1, transfer: true}]})).options, []);

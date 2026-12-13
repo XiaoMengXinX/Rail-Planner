@@ -235,20 +235,16 @@ export function searchWindow(network, query, options={}) {
     frontier.push(c);queue.push(c);
     if(c.station===to)bestPrimary=Math.min(bestPrimary,primary(c));
   }
-  const ridden=(label,run)=>{
-    for(;label;label=label.parent)if(label.run===run)return true;
-    return false;
-  };
   function ride(trainIndex,board,departure,originDay,parent) {
     const train=network.trains[trainIndex],start=parent?.start??departure;
     // A run is the train of one origin day; records split from one by ticket times (train.run) share it. Boarding
     // another run after a change covers what changing trains at the boarding station, and at the station left for
-    // it (pending), covers. Getting back on a run ridden before does not: it only continues that run, whether just
-    // left or caught up with on another train, though what the trains in between covered counts.
+    // it (pending), covers. Getting back on the run just left, at the station or after changing to another, only
+    // continues it.
     const run=via&&`${train.run??trainIndex}:${originDay}`;
     const sections=via?.byTrain.get(trainIndex);
     let covered=parent?.via??0n;
-    if(via&&parent&&!ridden(parent,run))covered|=parent.pending|(via.at.get(train.s[board][0])??0n);
+    if(via&&parent&&parent.run!==run)covered|=parent.pending|(via.at.get(train.s[board][0])??0n);
     for(let alight=board+1;alight<train.s.length;alight++) {
       const stop=train.s[alight],arrival=stop[1]+originDay*DAY;
       if(arrival>=deadline)break;
