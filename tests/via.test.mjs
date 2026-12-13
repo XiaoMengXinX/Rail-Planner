@@ -16,7 +16,7 @@ function plan(stationCount, trains, changes = {}, groups = []) {
   const stopLines = i => trains[i].s.slice(1).map(([to], j) => (trains[i].lines[j] ?? [])
     .map(part => ({from: name(trains[i].s[j][0]), to: name(to), ...part})));
   const timetable = {network, name, stopLines, sections: (i, board = 0, alight) => mergeSections(stopLines(i).slice(board, alight).flat()),
-    search: query => searchWindow(network, query), exclusive: fn => fn(), rollingStock: () => null};
+    search: (query, options) => searchWindow(network, query, options), searchFor: other => (query, options) => searchWindow(other, query, options), exclusive: fn => fn(), rollingStock: () => null};
   return planTrip(timetable, {date, origins: [{id: 0, minutes: 0}], destinations: [{id: stationCount - 1, minutes: 0}],
     leaveAfter: 0, leaveBefore: 1439, arriveBefore: 1440, maxTransfers: 2, minTransfer: 15,
     rank: 'duration', limit: 1, types: 'G', via: ['甲线', '乙线'], verify: false, tickets: false, ...changes});

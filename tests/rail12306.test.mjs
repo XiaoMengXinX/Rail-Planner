@@ -130,7 +130,7 @@ test('planning with verification enabled and tickets disabled only requests the 
   const network=createNetwork({stations,rules:[[1,1]],trains:[{
     id:1,n:'G1',c:['G1'],f:+originDate,t:+originDate,r:0,s:[[0,420,420,0,'',0],[1,480,-1,100,'',0]],
   }]});
-  const timetable={network,search:query=>searchWindow(network,query),exclusive:fn=>fn(),
+  const timetable={network,search:(query,options)=>searchWindow(network,query,options),searchFor:other=>(query,options)=>searchWindow(other,query,options),exclusive:fn=>fn(),
     name:id=>stations[id][0],telecode:id=>stations[id][3],city:id=>stations[id][4],sections:()=>[],rollingStock:()=>null};
   const {options}=await planTrip(timetable,{date,origins:[{id:0,minutes:0}],destinations:[{id:1,minutes:0}],
     leaveAfter:0,leaveBefore:1439,arriveBefore:1440,rank:'arrival',limit:1,maxTransfers:0,minTransfer:15,verify:true,tickets:false});
@@ -172,7 +172,7 @@ test('a sold-out intermediate-transfer option is replaced on the next search',as
     const [from,to,,,lines]=rides[i];
     return [lines.map(line=>({from:stations[from][0],to:stations[to][0],lines:[line]}))];
   };
-  const timetable={network,stopLines,sections:i=>stopLines(i).flat(),search:query=>searchWindow(network,query),exclusive:fn=>fn(),
+  const timetable={network,stopLines,sections:i=>stopLines(i).flat(),search:(query,options)=>searchWindow(network,query,options),searchFor:other=>(query,options)=>searchWindow(other,query,options),exclusive:fn=>fn(),
     name:id=>stations[id][0],telecode:id=>stations[id][3],city:id=>stations[id][4],rollingStock:()=>null};
   const {options}=await planTrip(timetable,{date,origins:[{id:0,minutes:0}],destinations:[{id:5,minutes:0}],
     leaveAfter:0,leaveBefore:1439,arriveBefore:1440,rank:'arrival',limit:3,maxTransfers:null,minTransfer:15,
@@ -192,7 +192,7 @@ test('a single-line trip uses the boarding date and keeps a verified on-board se
   const parts = [[{from: 'XXA', to: 'XXB', lines: ['甲线']}], [{from: 'XXB', to: 'XXC', lines: ['乙线']}]];
   const name = id => stations[id][0];
   const timetable = {network, name, telecode: name, city: name, stopLines: () => parts, sections: () => parts.flat(),
-    exclusive: fn => fn(), rollingStock: () => null};
+    exclusive: fn => fn(), rollingStock: () => null, search: (query, options) => searchWindow(network, query, options)};
   const queries = [];
   t.mock.method(console, 'error', () => {});
   t.mock.method(globalThis, 'fetch', async input => {
@@ -252,7 +252,7 @@ function ticketPlan(names, rides) {
   const timetable = {network, name, telecode: name, city: name, rollingStock: () => null,
     sections: () => [{lines: ['甲线']}], stopLines: i => network.trains[i].s.slice(1).map((stop, j) =>
       [{from: name(network.trains[i].s[j][0]), to: name(stop[0]), lines: [j ? '乙线' : '甲线']}]),
-    exclusive: fn => fn(), search: query => searchWindow(network, query)};
+    exclusive: fn => fn(), search: (query, options) => searchWindow(network, query, options), searchFor: other => (query, options) => searchWindow(other, query, options)};
   return changes => planTrip(timetable, {date, origins: [{id: 0, minutes: 0}], destinations: [{id: names.length - 1, minutes: 0}],
     leaveAfter: 0, leaveBefore: 1439, arriveBefore: 1440, rank: 'arrival', limit: 1, maxTransfers: 1,
     minTransfer: 15, verify: true, tickets: true, types: 'G', ...changes});
@@ -322,4 +322,19 @@ test('a confirmed arrival before an offline intermediate stop still meets the de
   assert.deepEqual((await plan({arriveBefore: 539})).options, []);
   assert.equal((await plan({tickets: false, verify: false})).options[0].legs[0].train, 'G2');
   assert.deepEqual(queries, [['YYA', 'YYC', today()]]);
+});
+
+test('sections matching the offline clocks stay rideable when another section of the run contradicts them', async t => {
+  const plan = ticketPlan(['ZZA', 'ZZB', 'ZZC', 'ZZD'], [
+    ['G1', 0, 3, 480, 660, [[1, 540, 542, 30, '', 0], [2, 600, 602, 60, '', 0]]], ['G2', 1, 3, 555, 580],
+  ]);
+  mockTickets(t, (a, b) => ({
+    'ZZA-ZZD': [row('G1', '预订', 'Y', 'O010800021', a, b, 480, 595)],
+    'ZZA-ZZB': [row('G1', '预订', 'Y', 'O010800021', a, b, 480, 540)],
+    'ZZB-ZZD': [row('G2', '预订', 'Y', 'O010800021', a, b, 555, 580)],
+  })[`${a}-${b}`] ?? []);
+  const {options} = await plan({limit: 2});
+  assert.deepEqual(options.map(option => option.legs.map(leg => leg.train)), [['G1', 'G2'], ['G1']]);
+  assert.deepEqual(options.map(option => option.arrive), ['09:40', '09:55']);
+  assert.equal(options[0].legs[0].km, 30);
 });

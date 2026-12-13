@@ -1,13 +1,13 @@
-import {TRAIN_TYPES, dateDay, typeMask} from './router.mjs';
+import {TRAIN_TYPES, dateDay, searchWindow, typeMask} from './router.mjs';
 
 const DAY = 1440;
 const WORD = 2**32;
 
 // Copies a network from createNetwork into the WebAssembly router (router-wasm/src/lib.rs) and returns a
-// drop-in replacement for searchWindow(network, query).
-export async function wasmRouter(network, bytes) {
-  const {instance} = await WebAssembly.instantiate(bytes, {env: {now: () => performance.now()}});
-  const wasm = instance.exports;
+// drop-in replacement for searchWindow(network, query). `source` is the module's bytes or a compiled module.
+export async function wasmRouter(network, source) {
+  const loaded = await WebAssembly.instantiate(source, {env: {now: () => performance.now()}});
+  const wasm = (loaded.instance ?? loaded).exports;
   const codes = new Map();
   for (const train of network.trains) if (!codes.has(train.c[0])) codes.set(train.c[0], codes.size);
 
@@ -66,5 +66,27 @@ export async function wasmRouter(network, bytes) {
       return {trainIndex, board, alight, originDay, departure, arrival, km: km(legKm)};
     });
     return {found: true, legs, departure: out[1], arrival: out[2], journeyMinutes: out[2] - out[1], km: km(out[3]), transfers: out[4]};
+  };
+}
+
+// searchWindow(network, query, options) on the WebAssembly router where it can answer: it has no ranked or
+// required-line search, so those run in JS, and so does everything once the module fails to load or to run.
+// `module` is a compiled module or a promise for one.
+export async function createSearch(network, module) {
+  let wasm = await Promise.resolve(module).then(compiled => wasmRouter(network, compiled)).catch(error => {
+    console.error(`WebAssembly router unavailable, searching in JS: ${error.message}`);
+    return null;
+  });
+  return (query, options = {}) => {
+    if (wasm && !options.rank && !options.via) {
+      try {
+        return wasm(query);
+      } catch (error) {
+        if (error.code === 'TIMEOUT') throw error;
+        console.error(`WebAssembly router failed, searching in JS from now on: ${error.message}`);
+        wasm = null;
+      }
+    }
+    return searchWindow(network, query, options);
   };
 }

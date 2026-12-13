@@ -1,6 +1,6 @@
 // Ticket dates refer to boarding, whereas the router activates a train on its origin date.
 import {addDays, parseTime} from '../web/dates.mjs';
-import {createNetwork, dateDay, operates, searchWindow} from '../web/router.mjs';
+import {createNetwork, dateDay, operates} from '../web/router.mjs';
 import {runsByTickets} from '../web/verified-search.mjs';
 
 const DAY = 1440;
@@ -37,11 +37,13 @@ export const stopsUnknown = train => Boolean(train.ticketOnly || train.kept);
 const inOrder = stops => stops.every(([, arrival, departure], i) =>
   (!i || stops[i - 1][2] <= arrival) && (departure < 0 || arrival <= departure));
 
-// Copy only the runs whose clocks differ. The shared WASM index and reverse travel bounds
-// describe the original timetable, so use JS with fresh bounds for this plan.
-export function applyTicketTimes(timetable, answers, via) {
-  const base = timetable.network, offline = timetable.offline ?? timetable;
-  const network = {...base, serviceCalendars: new Map(), reverse: undefined, bounds: undefined};
+// Rebuilds the plan's network from the offline timetable and every ticket answer of the plan so far, so sections
+// confirmed in earlier rounds stay confirmed. Only runs with a differing clock are copied. `changes` describes the
+// runs added, so a later answer that only confirms another section of a split run still tells a new network.
+export async function applyTicketTimes(offline, answers, via) {
+  const base = offline.network;
+  // A ticket answer proves the run, whatever the searches installed for it on the shared network.
+  const scheduled = {...base, serviceCalendars: new Map()};
   const updates = new Map(), additions = [];
   for (const {from, to, date, rows} of answers) {
     const day = dateDay(date);
@@ -49,59 +51,60 @@ export function applyTicketTimes(timetable, answers, via) {
       if (!runsByTickets(row)) continue;
       const times = ticketTimes(row);
       if (!times) continue;
-      const ride = findRide(network, from, to, day, code, times);
+      const ride = findRide(scheduled, from, to, day, code, times);
       if (!ride) {
         // A ticket proves only this section. Its mileage and intermediate stops are unknown.
         const f = Number(date.replaceAll('-', ''));
         additions.push({n: code, c: [code], f, t: f, d: false, ticketOnly: true,
           s: [[from, times.departure, times.departure, 0, '', 0], [to, times.departure + times.minutes, -1, 0, '', 0]]});
-      } else if (ride.error) {
-        const {index, board, alight, origin, depart, arrive} = ride;
-        const key = `${index}-${origin}`;
-        if (!updates.has(key)) {
-          const original = base.trains[index];
-          const f = Number(addDays(date, origin - day).replaceAll('-', ''));
-          const train = {...original, source: original.source ?? index, f, t: f, x: [], s: original.s.map(stop => stop.slice())};
-          updates.set(key, {index, origin, train, rides: []});
-        }
-        const {train: {s}, rides} = updates.get(key);
-        rides.push([board, alight]);
-        s[board][2] = depart;
-        s[board][1] = Math.min(s[board][1], depart);
-        s[alight][1] = arrive;
-        if (s[alight][2] >= 0) s[alight][2] = Math.max(s[alight][2], arrive);
+        continue;
       }
+      const {index, origin} = ride, key = `${index}-${origin}`;
+      if (!updates.has(key)) updates.set(key, {index, origin, date: addDays(date, origin - day), rides: []});
+      updates.get(key).rides.push(ride);
     }
   }
-  if (!updates.size && !additions.length) return timetable;
-  network.trains = base.trains.slice();
-  network.departures = base.departures.slice();
-  network.rules = [...base.rules, [1, 1]];
-  for (const {index, origin, train, rides} of updates.values()) {
-    const original = network.trains[index];
-    // operates() can be in the reinstated state (2). Reset it before cancelling this date.
-    const date = {from: origin, to: origin};
-    network.trains[index] = {...original, cancellations: [...original.cancellations, {...date, kind: 0}, {...date, kind: 1}]};
+  const network = {...base, serviceCalendars: new Map(), reverse: undefined, bounds: undefined,
+    trains: base.trains.slice(), departures: base.departures.slice(), rules: [...base.rules, [1, 1]]};
+  for (const {index, origin, date, rides} of updates.values()) {
+    if (!rides.some(ride => ride.error)) continue;
+    const original = base.trains[index], f = Number(date.replaceAll('-', ''));
+    const train = {...original, source: index, f, t: f, x: [], s: original.s.map(stop => stop.slice())};
+    for (const {board, alight, depart, arrive} of rides) {
+      const {s} = train;
+      s[board][2] = depart;
+      s[board][1] = Math.min(s[board][1], depart);
+      s[alight][1] = arrive;
+      if (s[alight][2] >= 0) s[alight][2] = Math.max(s[alight][2], arrive);
+    }
+    // operates() can be in the reinstated state (2). Reset it before cancelling this date, keeping the dates already
+    // cancelled for other corrected runs of the record.
+    const day = {from: origin, to: origin}, current = network.trains[index];
+    network.trains[index] = {...current, cancellations: [...current.cancellations, {...day, kind: 0}, {...day, kind: 1}]};
     // The router stops riding at the first stop past the deadline, so offline clocks of the other stops must not
-    // contradict the ticket clocks. When they do, keep only the confirmed sections; their stop times are unknown.
+    // contradict the ticket clocks. When they do, keep only the sections 12306 listed; their stop times are unknown.
     if (inOrder(train.s)) additions.push(train);
-    else for (const kept of rides) additions.push({...train, kept, s: kept.map(stop => train.s[stop])});
+    else for (const {board, alight} of rides) additions.push({...train, kept: [board, alight], s: [train.s[board], train.s[alight]]});
   }
+  if (!additions.length) return offline;
+  const changes = JSON.stringify(additions.map(({c, f, kept, s}) => [c[0], f, kept, s]));
   for (const train of additions) train.r = network.rules.length - 1;
   const extra = createNetwork({stations: base.stations, trains: additions});
+  const byTrain = via && new Map(via.byTrain);
   for (const train of extra.trains) {
     const index = network.trains.push(train) - 1;
     const sections = via?.byTrain.get(train.source);
     if (!sections) continue;
     const [board, alight] = train.kept ?? [];
-    via.byTrain.set(index, train.kept ? [sections.slice(board, alight).reduce((a, b) => a | b)] : sections);
+    byTrain.set(index, train.kept ? [sections.slice(board, alight).reduce((a, b) => a | b)] : sections);
   }
   extra.departures.forEach((stops, station) => {
     if (stops.length) network.departures[station] = [...base.departures[station],
       ...stops.map(([index, board]) => [base.trains.length + index, board])];
   });
   return Object.assign(Object.create(offline), {
-    offline, network, search: query => searchWindow(network, query),
+    offline, network, changes, via: via && {...via, byTrain},
+    search: await offline.searchFor(network),
     sections(index, board = 0, alight = network.trains[index].s.length - 1) {
       const train = network.trains[index];
       if (train.ticketOnly) {

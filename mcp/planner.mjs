@@ -1,6 +1,6 @@
 // Door-to-door trip planning over the rail-planner router: several candidate stations at each end, a set of
 // non-dominated options in a departure window, then fares, left tickets and line names for the best ones.
-import {expandResult, searchWindow} from '../web/router.mjs';
+import {expandResult} from '../web/router.mjs';
 import {installCalendar, runsByTickets, ticketRow} from '../web/verified-search.mjs';
 import {addDays, formatTime} from '../web/dates.mjs';
 import {lineKey, onNamedLine, outsideSections} from './geogv.mjs';
@@ -119,7 +119,7 @@ function planSearch(timetable, scope, outsideByPair, checks, via) {
     const outside = scope ? setOf(outsideByPair, pair) : null;
     while (!outside || outside.size <= MAX_EXCLUDED) {
       checks.install(network, pair, outside ? [...outsideAll, ...outside] : []);
-      const found = query.rank ? searchWindow(network, query, {via, rank: query.rank, bound: query.bound}) : timetable.search(query);
+      const found = timetable.search(query, {via, rank: query.rank, bound: query.bound});
       if (!found.found || !outside) return found;
       const leaving = found.legs.filter(leg => outsideOf(timetable, leg, scope).length);
       if (!leaving.length) return found;
@@ -243,7 +243,7 @@ function ticketLookup(timetable, request) {
         }
       }
     }
-    return answers.splice(0);
+    return answers;
   }
   return {lookup, updates};
 }
@@ -448,7 +448,8 @@ export async function planTrip(timetable, input) {
 async function searchChoice(timetable, request, notes) {
   const {scope, rank, limit} = request;
   const checks = checker(timetable, request, notes);
-  const via = request.via && viaCoverage(timetable, [].concat(request.via), request.types);
+  const offline = timetable, required = request.via && viaCoverage(timetable, [].concat(request.via), request.types);
+  let via = required, applied = 0;
   const ranked = rank === 'arrival' || Boolean(via) || request.maxTransfers === Infinity;
   // Lines outside the scope only matter to the scoped search.
   const outside = new Map();
@@ -484,11 +485,16 @@ async function searchChoice(timetable, request, notes) {
     chosen.forEach((option, i) => {
       if (!checked[i]) failed.set(journeyKey(option), new Set([...failed.get(journeyKey(option)) ?? [], ...option.pairs]));
     });
-    if (request.tickets) {
-      const updated = applyTicketTimes(timetable, await request.ticketLookup.updates(), via);
-      if (updated !== timetable) {
+    const answers = request.tickets ? await request.ticketLookup.updates() : [];
+    if (answers.length > applied) {
+      applied = answers.length;
+      const updated = await applyTicketTimes(offline, answers, required);
+      if (updated.changes && updated.changes !== timetable.changes) {
         timetable = updated;
+        via = updated.via ?? required;
         notes.add('已按 12306 余票返回的车次和发到时刻重新规划');
+        // Rebuilt networks renumber the corrected runs, so earlier journeys keyed by train index no longer apply.
+        failed.clear();
         outside.clear();
         prepare();
         continue;

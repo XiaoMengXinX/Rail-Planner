@@ -5,7 +5,7 @@ import {convert, rollingStockLookup, routeLookup, unzip} from '../lib/lltskb-db.
 import {RELEASE_URL} from '../lib/release.mjs';
 import {formatTime, parseTime} from '../web/dates.mjs';
 import {createNetwork, dateDay, operates} from '../web/router.mjs';
-import {wasmRouter} from '../web/router-wasm.mjs';
+import {createSearch} from '../web/router-wasm.mjs';
 import {CACHE_DIR} from './cache.mjs';
 import {linesByStop, mergeSections, routeMatcher, transferPairs} from './geogv.mjs';
 
@@ -128,19 +128,23 @@ async function build(bytes) {
     walks.add(`${from}-${to}`).add(`${to}-${from}`);
   }
   const network = createNetwork(data);
-  const search = await wasmRouter(network, await fs.readFile(new URL('../web/router.wasm', import.meta.url)));
+  const router = fs.readFile(new URL('../web/router.wasm', import.meta.url)).then(bytes => WebAssembly.compile(bytes));
+  const search = await createSearch(network, router);
   const traffic = new Array(data.stations.length).fill(0);
   for (const train of data.trains) for (const stop of train.s) traffic[stop[0]]++;
-  return new Timetable(data.version, network, search, byName, byCode, traffic, walks, rollingStockLookup(files),
+  return new Timetable(data.version, network, search, router, byName, byCode, traffic, walks, rollingStockLookup(files),
     routeLookup(files));
 }
 
 class Timetable {
-  constructor(version, network, search, byName, byCode, traffic, walks, rollingStock, route) {
-    Object.assign(this, {version, network, search, byName, byCode, traffic, walks, rollingStock, route});
+  constructor(version, network, search, router, byName, byCode, traffic, walks, rollingStock, route) {
+    Object.assign(this, {version, network, search, router, byName, byCode, traffic, walks, rollingStock, route});
     this.matchRoute = routeMatcher(network.trains.map(train => route(train.id)).filter(Boolean));
     this.queue = Promise.resolve();
   }
+
+  // A search over another network built from this timetable, such as one corrected by 12306 ticket times.
+  searchFor(network) { return createSearch(network, this.router); }
 
   // Router options for changing station: `walk` minutes between stations the map links on foot, `city` minutes
   // between other stations of one lltskb city group; null turns either off.
