@@ -27,13 +27,14 @@ export function wantedKeys(wanted) {
 // Whether `wanted` names the line `name`: its own name, the map's name for it or, `name` being a section, the whole
 // line.
 export const names = (wanted, name) => lineKeys(name).some(key => wantedKeys(wanted).includes(key));
-// Of `known` names, the ones `wanted` may have meant: holding its key or sharing its first two characters, so
-// 沪宁城际 is offered 沪宁高速线 and 沪宁沿江高速线.
+// Of `known` names, the ones `wanted` may have meant: holding its key, sharing its first two characters, or holding it
+// without the kind of line, so 沪宁城际 is offered 沪宁高速线 and 沪宁沿江高速线, and 赣深高速 京港高速线赣深段.
 export function similarLines(wanted, known) {
   const key = lineKey(wanted);
   if (!key) return [];
-  return [...new Set(known)].filter(name => !names(wanted, name)
-    && lineKeys(name).some(other => other.includes(key) || other.startsWith(key.slice(0, 2)))).slice(0, 8);
+  const core = key.replace(/(高速|客专|城际|联络)$/, '');
+  return [...new Set(known)].filter(name => !names(wanted, name) && lineKeys(name).some(other => other.includes(key)
+    || other.startsWith(key.slice(0, 2)) || (core.length >= 2 && other.includes(core)))).slice(0, 8);
 }
 
 function load() {
