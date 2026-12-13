@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {linesByStop, mergeSections, routeMatcher} from '../mcp/geogv.mjs';
+import {fareMatcher} from '../mcp/fare-lines.mjs';
+import {linesByStop, mergeSections} from '../mcp/geogv.mjs';
 import {planTrip} from '../mcp/planner.mjs';
 import {createNetwork, searchWindow} from '../web/router.mjs';
 
@@ -154,17 +155,17 @@ test('line names match consistently with and without a transfer limit', async ()
 });
 
 test('via requires movement on the line and keeps a documented return trip', async () => {
-  const first = {name: '甲线', stations: ['站0', '折返点'], classes: new Set(['G'])};
-  const second = {name: '乙线', stations: ['站0', '站2'], classes: new Set(['G'])};
+  const first = {name: '甲线', stations: ['站0', '折返点']};
+  const second = {name: '乙线', stations: ['站0', '站2']};
   const start = {station: '站0', line: null};
   const end = {station: '站2', line: second};
   const trains = [
     service(1, [stop(0, 480), stop(2, 510)], linesByStop(['站0', '站2'], null, 'G1', [
       start, {station: '站0', line: first}, end,
-    ])),
-    service(2, [stop(0, 480), stop(2, 530)], linesByStop(['站0', '站2'], null, 'G2', [
+    ], fareMatcher())),
+    service(2, [stop(0, 480), stop(2, 530)], linesByStop(['站0', '站2'], null, 'G1', [
       start, {station: '折返点', line: first}, {station: '站0', line: first}, end,
-    ])),
+    ], fareMatcher())),
   ];
   for (const via of ['甲线', ['甲线', '乙线']]) {
     const {options} = await plan(3, trains, {via, maxTransfers: 0});
@@ -253,55 +254,54 @@ test('the departure window applies before access even when boarding the next day
 });
 
 test('line scopes and via distinguish the two sides of the Hainan ring', async () => {
-  const east = '海南环岛高铁线东段', west = '海南环岛高铁线西段';
+  const east = '海南环岛高速线东段', west = '海南环岛高速线西段';
   const trains = [
     service(1, [stop(0, 480), stop(1, 510)], [[{lines: [west]}]]),
     service(2, [stop(0, 480), stop(1, 530)], [[{lines: [east]}]]),
   ];
-  for (const [line, expected] of [['海南环岛高铁线', 'G1'], [east, 'G2'], [west, 'G1'], ['高铁', 'G2']]) {
+  for (const [line, expected] of [['海南环岛高铁', 'G1'], [east, 'G2'], [west, 'G1']]) {
     const {options} = await plan(2, trains, {scope: [line], alternatives: 0, via: undefined});
     assert.equal(options[0].legs[0].train, expected);
-    if (line !== '高铁') assert.equal((await plan(2, trains, {via: line})).options[0].legs[0].train, expected);
+    assert.equal((await plan(2, trains, {via: line})).options[0].legs[0].train, expected);
   }
   assert.deepEqual((await plan(2, trains, {via: [west, east]})).options, []);
+  for (const request of [{scope: ['海南环线'], via: undefined}, {via: '海南环线'}]) {
+    await assert.rejects(plan(2, trains, request), /没有线路“海南环线”，相近线路：海南环岛高速线西段、海南环岛高速线东段/);
+  }
 });
 
-test('route matching preserves sections at junctions and separates unrelated lines', async () => {
-  function parts(name, stations, code = 'C1') {
-    const line = {name, stations, classes: new Set([code[0]])};
-    return linesByStop([stations[0], stations.at(-1)], null, code, stations.map(station => ({station, line})))[0];
-  }
-  const hainan = parts('海南东环线', ['海口', '荣山村所', '长流', '秀英', '城西', '海口东', '美兰', '文昌', '琼海', '三亚']);
-  assert.deepEqual(hainan.map(part => part.lines), [['海南环岛高铁线东段']]);
-  const jilin = parts('龙烟泉双段', ['泉眼', '双阳'], 'V3571');
-  assert.deepEqual(jilin[0].lines, ['龙烟线龙五段']);
+test('a route line no table is known for takes the table at its distance, else keeps its own name', async () => {
+  const sections = km => {
+    const line = {name: '龙烟泉双段', stations: ['泉眼', '双阳'], km: [0, km]};
+    return linesByStop(line.stations, null, 'V3571', line.stations.map((station, i) => ({station, line: i ? line : null})), fareMatcher())[0];
+  };
+  assert.deepEqual(sections(41)[0].lines, ['长双烟线']);
+  const jilin = sections(30);
+  assert.deepEqual(jilin[0].lines, ['龙烟泉双段']);
   const train = service(1, [stop(0, 480), stop(1, 520)], [jilin]);
-  await assert.rejects(plan(2, [train], {via: '龙烟线'}), /无法确认/);
-  const mudanjiang = parts('沈佳牡佳段', ['牡丹江', '林口南', '鸡西西', '七台河西', '桦南东', '双鸭山西', '佳木斯'], 'D532');
-  assert.deepEqual(mudanjiang.map(p => p.lines), [['沈佳高速线牡佳段']]);
+  await assert.rejects(plan(2, [train], {via: '龙烟线'}), /没有线路“龙烟线”/);
 });
 
-test('opposite paths reconcile outlying sections at catalog junctions', () => {
-  const line = (name, stations) => ({name, stations, classes: new Set(['V'])});
-  function path(stations, lines) {
-    return stations.map((station, i) => ({station, line: i ? lines[i - 1] : null}));
-  }
-  function sections(route, ...other) {
-    const match = routeMatcher([route, ...other]);
-    const legs = linesByStop([route[0].station, route.at(-1).station], null, 'V1', route, match);
-    return legs[0].map(p => [p.from, p.to, ...p.lines]);
-  }
-  const stations = ['长汀镇', '敖头', '海林', '拉古', '牡丹江'];
-  const branch = line('火龙沟线', stations), main = line('滨绥线', stations.slice(1));
-  const outward = path(stations, [branch, branch, branch, branch]);
-  const reverse = path(stations.slice().reverse(), [main, main, main, branch]);
-  assert.deepEqual(sections(outward), [['长汀镇', '牡丹江', '火龙沟线']]);
-  assert.deepEqual(sections(outward, reverse), [['长汀镇', '敖头', '火龙沟线'], ['敖头', '牡丹江', '滨绥线']]);
-  assert.deepEqual(sections(reverse, outward), [['牡丹江', '敖头', '滨绥线'], ['敖头', '长汀镇', '火龙沟线']]);
+test('a name the map uses for a fare-table line serves via and lines', async () => {
+  const trains = [service(1, [stop(0, 480), stop(1, 540)], [[{lines: ['沪宁高速线']}]])];
+  assert.equal((await plan(2, trains, {via: '沪宁城际'})).options[0].legs[0].train, 'G1');
+  assert.equal((await plan(2, trains, {scope: ['沪宁城际'], alternatives: 0, via: undefined})).options[0].legs[0].train, 'G1');
+});
 
-  const west = ['兰州', '河口南', '西宁', '西宁西', '拉萨'];
-  const highland = line('青藏线', west), lanzhou = line('兰新线', west.slice(0, 2)), qinghai = line('兰青线', west.slice(1, 4));
-  assert.deepEqual(sections(path(west.slice().reverse(), Array(4).fill(highland)),
-    path(west, [lanzhou, qinghai, qinghai, highland])),
-  [['拉萨', '西宁', '青藏线'], ['西宁', '河口南', '兰青线'], ['河口南', '兰州', '兰新线']]);
+test('sections of no known line pass a line scope, and pass 城际 for C and S trains only', async () => {
+  const trains = [
+    service(1, [stop(0, 480), stop(1, 500)], [[{lines: ['未收录线路']}]]),
+    {...service(2, [stop(0, 480), stop(1, 530)], [[{lines: ['未收录线路']}]]), n: 'C2', c: ['C2']},
+    service(3, [stop(0, 480), stop(1, 560)], [[{lines: ['甲线']}]]),
+  ];
+  const first = async scope => (await plan(2, trains, {scope, types: 'GC', alternatives: 0, via: undefined})).options[0].legs[0].train;
+  assert.equal(await first(['甲线']), 'G1');
+  assert.equal(await first(['城际']), 'C2');
+});
+
+test('a train class written as a line points to trainTypes', async () => {
+  const trains = [service(1, [stop(0, 480), stop(1, 540)], [[{lines: ['甲线']}]])];
+  for (const request of [{scope: ['高铁'], via: undefined}, {via: '普速'}, {via: '城际'}]) {
+    await assert.rejects(plan(2, trains, request), /是车型，不是线路名。按车型筛选用 trainTypes/);
+  }
 });

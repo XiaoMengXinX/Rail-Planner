@@ -11,6 +11,7 @@ import {findLine, stationSummary} from './geogv.mjs';
 import {SEAT_CHANGE_STOPS, planTrip} from './planner.mjs';
 import {checkQueryDate, fetchCalendar, leftTickets} from './rail12306.mjs';
 import {dayClock, timetable, withTicketStops} from './timetable.mjs';
+import {runsOn} from './via.mjs';
 
 const DAY = 1440;
 const DEFAULT_ARRIVAL_DAYS = 5;
@@ -23,7 +24,7 @@ const RENUMBERING_RULES = '车次字头规则：2026-11-25 起普速旅客列车
   + 'C 为 200 km/h 及以下城际铁路（含部分原 D、S 字头城际），S 为 160 km/h 及以下市郊/市域列车。同一条线路前后车次字头可能不同，按出行日期选择字头。';
 
 const server = new McpServer(APP_INFO, {
-  instructions: '国铁出行规划。时刻表来自路路通离线数据，开行状态、余票和票价查询 12306，列车途经线路来自路路通列车径路，线路资料来自中国铁路地图（cnrail.geogv.org）。'
+  instructions: '国铁出行规划。时刻表来自路路通离线数据，开行状态、余票和票价查询 12306，列车途经线路来自路路通列车径路，线名按铁路客运运价里程表，线路资料和线路类型来自中国铁路地图（cnrail.geogv.org）。'
     + '规划行程用 plan_trip。只说城市时，用 find_stations 选同城候选站，各站 minutes 都为 0，按实际上车站出发、下车站到达。需要了解线路走向、车站所在线路或可换乘车站时用 line_info、station_info。\n'
     + '查询指定车次的经停站、途经线路或联络线时用 train_schedule。\n'
     + 'plan_trip 和 query_tickets 的结果带 resultId。每次回答（包括追问和重新规划）查询完成后，都用 show_results 一次展示要给用户看的结果，不要自己手写行程表或车次表：'
@@ -74,8 +75,8 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('YYYY-MM-DD，�
 const clock = z.string().regex(/^\d{1,2}:\d{2}$/).describe('HH:MM');
 const trainCode = z.string().regex(/^[A-Za-z]?\d{1,5}$/).describe('车次，如 G12、G1262');
 const trainTypes = z.string().regex(new RegExp(`^[${TRAIN_TYPES}]+$`)).describe(
-  `允许的车次字头，多个字母直接相连，如 "GDCS"；O 为无字头及其他；省略表示全部。日常说的“高铁”“动车”泛指动车组，用 "GTKDCS"；`
-  + `用户明确说字头时才缩小范围。${RENUMBERING_RULES}`);
+  `允许的车次字头，多个字母直接相连，如 "GDCS"；O 为无字头及其他；省略表示全部。“高铁”“城际”“普速”这类按车型的要求都用它：`
+  + `日常说的“高铁”“动车”泛指动车组，用 "GTKDCS"；“城际”用 "CS"；“普速”用 "ZNV"，含旅游列车时加 Y。用户明确说字头时才缩小范围。${RENUMBERING_RULES}`);
 
 function minuteOf(text) {
   const minute = parseTime(text);
@@ -105,14 +106,21 @@ tool('station_info', '车站资料：所在线路及相邻站、可换乘的其�
     return {...local, map: stationSummary(local.name) ?? '中国铁路地图未收录此站'};
   });
 
-tool('line_info', '线路资料（来自中国铁路地图）：线路类型、设计速度、按里程排列的车站。可用来理解“广珠城际”“珠机城际”“广深港高铁”等线路名。',
-  {line: z.string().min(1).describe('线路名，如“珠机城际”“广深港高速”')},
+tool('line_info', '线路资料：运价里程表的车站和运价里程（线名与 plan_trip、train_schedule 显示的一致），分段的线路列出各段，'
+  + '附中国铁路地图的线路类型、设计速度等（map）。运价里程表没有的线路（货运线、新线）只有地图资料。线名的写法和 via、lines 相同，整线名返回全部分段。',
+  {line: z.string().min(1).describe('线路名，如“珠机城际”“广深港高速”“京港高速线合安段”')},
   async ({line}) => {
     const result = findLine(line);
-    if (!result.line) throw new Error(result.matches.length
-      ? `请为“${line}”指定中国铁路地图的目录名称：${result.matches.join('、')}` : `中国铁路地图没有线路“${line}”`);
     const t = await timetable();
-    result.line.stations = result.line.stations.map(station => ({...station, inTimetable: t.byName.has(station.name)}));
+    if (!result.line && runsOn(t, line)) {
+      throw new Error(`运价里程表和中国铁路地图都还没有收录“${line}”（线名取自路路通列车径路，多为新线），没有车站和里程资料；`
+        + '经过它的车次可用 train_schedule 查看');
+    }
+    if (!result.line) throw new Error(result.matches.length
+      ? `没有线路“${line}”，可能是：${result.matches.join('、')}` : `没有线路“${line}”`);
+    const mark = stations => stations.map(station => ({...station, inTimetable: t.byName.has(station.name)}));
+    for (const section of result.line.sections ?? []) section.stations = mark(section.stations);
+    if (result.line.stations) result.line.stations = mark(result.line.stations);
     return result;
   });
 
@@ -138,10 +146,10 @@ tool('plan_trip',
     trainTypes: trainTypes.optional(),
     maxTransfers: z.number().int().min(0).max(8).nullable().default(2).describe('最多换乘次数，0 表示直达，null 表示不限换乘次数'),
     minTransferMinutes: z.number().int().min(0).max(720).default(15).describe('同站换乘最少分钟数'),
-    lines: z.array(z.string().min(1)).min(1).optional().describe('优先乘坐的线路范围，每一程的每个区段都要落在其中一项内：'
-      + '“城际”指名为“…城际”的线路；“高铁”指高速铁路线（按线路类型，不是车型；用户只说坐高铁时用 trainTypes）；也可写具体线路名，如“珠机城际”“广深港高速”。'
-      + '联络线跟随两头连接的线路判断；“未收录线路”和中国铁路地图没有的其他线路，类型未知，C、S 字头车次算城际，G、T 字头车次算高铁，只写线路名时视为在范围内。'
-      + '写了具体线路名时，用到这些线路的方案排在前面。省略表示不限线路'),
+    lines: z.array(z.string().min(1)).min(1).optional().describe('优先乘坐的线路范围，按线路名判断，每一程的每个区段都要落在其中一项内。'
+      + '写具体线路名，如“珠机城际”“广深港高速”，整线名涵盖各分段；用户明确要求走城际线路时写“城际”，指名为“…城际”的线路。只按车型要求（坐高铁、坐城际列车、坐普速）时用 trainTypes。'
+      + '联络线跟随两头连接的线路判断；“未收录线路”无法核对，视为在范围内，写了“城际”时只对 C、S 字头车次如此。'
+      + '线路名在时刻表中不存在时报错并给出相近线路。写了具体线路名时，用到这些线路的方案排在前面。省略表示不限线路'),
     alternatives: z.number().int().min(0).max(5).default(2).describe('给出 lines 时，另附的范围外更优方案数量上限'),
     via: z.union([z.string().trim().min(1), z.array(z.string().trim().min(1)).min(1)]).optional()
       .describe('必经线路。via 和 lines 写整线名时涵盖各分段，指定分段名只匹配该段。单条用字符串，如“珠机城际”；多条用数组，如 ["武西高速", "郑渝高速"]。'
@@ -194,7 +202,7 @@ tool('plan_trip',
     });
   }, 'plan');
 
-tool('train_schedule', '车次时刻表：经停站、到开时刻、里程、参考站台和途经线路（取自路路通列车径路；没有径路时按中国铁路地图确定，inferred 表示按接轨关系推断）。给出始发日期时同时核验当天是否开行。',
+tool('train_schedule', '车次时刻表：经停站、到开时刻、里程、参考站台和途经线路（取自路路通列车径路，线名按铁路客运运价里程表；没有径路时按运价里程表的站间里程确定）。给出始发日期时同时核验当天是否开行。',
   {
     train: trainCode,
     date: isoDate.optional().describe('列车始发日期，限今天起 14 天内'),

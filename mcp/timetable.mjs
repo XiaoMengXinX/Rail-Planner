@@ -7,7 +7,8 @@ import {formatTime, parseTime} from '../web/dates.mjs';
 import {createNetwork, dateDay, operates} from '../web/router.mjs';
 import {createSearch} from '../web/router-wasm.mjs';
 import {CACHE_DIR} from './cache.mjs';
-import {linesByStop, mergeSections, routeMatcher, transferPairs} from './geogv.mjs';
+import {fareMatcher} from './fare-lines.mjs';
+import {linesByStop, mergeSections, transferPairs} from './geogv.mjs';
 
 // The release is synced from lltskb once a day (.github/workflows/sync-lltskb.yml), so it is checked as often.
 const CHECK_INTERVAL = 86400 * 1000;
@@ -133,13 +134,35 @@ async function build(bytes) {
   const traffic = new Array(data.stations.length).fill(0);
   for (const train of data.trains) for (const stop of train.s) traffic[stop[0]]++;
   return new Timetable(data.version, network, search, router, byName, byCode, traffic, walks, rollingStockLookup(files),
-    routeLookup(files));
+    sharedRoutes(network.trains, routeLookup(files)));
+}
+
+// lltskb often has no route yet for the records of a new timetable. A record of the same code calling at the same
+// stations runs the same way, unless records like that disagree.
+function sharedRoutes(trains, route) {
+  const known = new Map(), shape = path => path.map(({station, line}) => `${station}@${line?.code}`).join();
+  const key = (code, train) => `${code}:${train.s.map(stop => stop[0]).join()}`;
+  for (const train of trains) {
+    const path = route(train.id);
+    if (!path) continue;
+    for (const code of train.c) {
+      const other = known.get(key(code, train));
+      known.set(key(code, train), other === undefined || (other && shape(other) === shape(path)) ? path : null);
+    }
+  }
+  const borrowed = new Map();
+  for (const train of trains) {
+    if (route(train.id)) continue;
+    const path = train.c.map(code => known.get(key(code, train))).find(Boolean);
+    if (path) borrowed.set(train.id, path);
+  }
+  return id => route(id) ?? borrowed.get(id);
 }
 
 class Timetable {
   constructor(version, network, search, router, byName, byCode, traffic, walks, rollingStock, route) {
     Object.assign(this, {version, network, search, router, byName, byCode, traffic, walks, rollingStock, route});
-    this.matchRoute = routeMatcher(network.trains.map(train => route(train.id)).filter(Boolean));
+    this.matchRoute = fareMatcher();
     this.queue = Promise.resolve();
   }
 

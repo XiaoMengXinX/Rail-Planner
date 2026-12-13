@@ -26,16 +26,8 @@ function seatList(seats, saleOpens) {
 // A seat change only takes the classes with seats left on each part.
 const onSale = seats => seats.filter(seat => seat.left !== 0);
 const tickets = leg => leg.ticketError ? leg.ticketError : leg.seats ? seatList(leg.seats, leg.saleOpens) : '';
-// Consecutive sections on one line read as that line once; it is marked 推断 only when no section of it is known.
-function lineNames(leg) {
-  const runs = [];
-  for (const {line, inferred} of leg.lines) {
-    const last = runs.at(-1);
-    if (last?.line === line) last.inferred &&= Boolean(inferred);
-    else runs.push({line, inferred: Boolean(inferred)});
-  }
-  return runs.map(({line, inferred}) => line + (inferred ? '（推断）' : '')).join('→');
-}
+// Consecutive sections on one line read as that line once.
+const lineNames = leg => leg.lines.map(({line}) => line).filter((line, i, all) => line !== all[i - 1]).join('→');
 const distance = km => Number.isFinite(km) ? `${km} km` : '—';
 
 function table(header, rows) {

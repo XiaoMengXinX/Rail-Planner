@@ -3,11 +3,12 @@
 import {expandResult} from '../web/router.mjs';
 import {installCalendar, runsByTickets, ticketRow} from '../web/verified-search.mjs';
 import {addDays, formatTime} from '../web/dates.mjs';
-import {lineKey, onNamedLine, outsideSections} from './geogv.mjs';
+import {onNamedLine, outsideSections} from './geogv.mjs';
+import {lineKey} from './fare-lines.mjs';
 import {cachedTickets, fetchCalendar, leftTickets, mergeCalendars} from './rail12306.mjs';
 import {ORDER, dominates, journeyKey, noWorse, nonDominated} from './options.mjs';
 import {applyTicketTimes, stopsUnknown} from './ticket-times.mjs';
-import {viaCoverage} from './via.mjs';
+import {requireLines, viaCoverage} from './via.mjs';
 
 const DAY = 1440;
 // Searches per requested option (at least three options' worth), shared by all station pairs. The earliest
@@ -414,6 +415,7 @@ export async function planTrip(timetable, input) {
     }
     via = [...lines.values()];
   }
+  if (input.scope) requireLines(timetable, input.scope.filter(item => item !== '城际'));
   const request = {...input, via, maxTransfers: input.maxTransfers === null ? Infinity : input.maxTransfers};
   if (request.tickets) request.ticketLookup = ticketLookup(timetable, input);
   const notes = new Set();
@@ -459,7 +461,7 @@ async function searchChoice(timetable, request, notes) {
     unscoped = (!scope || request.alternatives) && planSearch(timetable, null, null, checks, via);
   }
   prepare();
-  const named = scope?.filter(item => item !== '城际' && item !== '高铁') ?? [];
+  const named = scope?.filter(item => item !== '城际') ?? [];
   // Options riding a line the request names come first.
   const usesNamed = option => named.length > 0 && option.result.legs.some(leg => sectionsOf(timetable, leg).some(section => onNamedLine(section, named)));
   const order = (a, b) => usesNamed(b) - usesNamed(a) || ORDER[rank](a, b);
