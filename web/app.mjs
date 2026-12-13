@@ -109,7 +109,8 @@ if (params.get('mode') === 'shortest') mode = 'shortest';
 let types = [...TRAIN_TYPES].filter(type => params.get('types')?.includes(type)).join('') || TRAIN_TYPES;
 let startMinute = parseTime(params.get('time') ?? '');
 let endMinute = parseTime(params.get('arrivalTime') ?? '');
-let departDate = isDate(params.get('date')) && params.get('date') >= today ? params.get('date') : today;
+let departDate = isDate(params.get('date')) && params.get('date') >= today && params.get('date') <= addDays(today, BOOKABLE_DAYS)
+  ? params.get('date') : today;
 let arrivalOffset = isDate(params.get('arrivalDate'))
   ? Math.min(ARRIVAL_DAYS - 1, Math.max(0, daysBetween(departDate, params.get('arrivalDate'))))
   : 0;
@@ -307,24 +308,35 @@ async function requestCalendar(code, date) {
   return result;
 }
 
-// One left-ticket answer, kept by the station pairs it covers (ticketScope), serves them all. Trains by "FROM-TO" pair
-// and code, or null outside the presale period.
-const ticketAnswers = new Map();
+// One left-ticket answer serves the pair asked and every pair 12306 returned with it. A city code only joins requests
+// in flight: even in one city, 12306 can return disjoint sets of stations (珠海 and 珠海北), so an answer is never
+// taken for a pair it does not list. The stored copy is kept under the pair asked. Trains by "FROM-TO" pair and code,
+// or null outside the presale period.
+const ticketAnswers = new Map(), ticketsInFlight = new Map();
 async function requestTickets(from, to, date, cities) {
   if (date < today || date > addDays(today, BOOKABLE_DAYS)) return null;
-  const key = `tickets:${ticketScope(from, to, cities)}:${date}`;
-  if (!ticketAnswers.has(key)) {
-    const answer = (async () => {
-      const cached = await store.get(key);
-      if (cached?.checkedOn === today) return cached.pairs;
-      const {pairs} = await queued(`/api/tickets?${new URLSearchParams({from, to, date})}`);
-      await store.set(key, {pairs, checkedOn: today});
-      return pairs;
-    })();
-    ticketAnswers.set(key, answer);
-    answer.catch(() => ticketAnswers.delete(key));
+  const key = `tickets:${from}-${to}:${date}`;
+  const remember = pairs => {
+    for (const pair of new Set([`${from}-${to}`, ...Object.keys(pairs)])) ticketAnswers.set(`tickets:${pair}:${date}`, pairs);
+    return pairs;
+  };
+  if (ticketAnswers.has(key)) return ticketAnswers.get(key);
+  const cached = await store.get(key);
+  if (cached?.checkedOn === today) return remember(cached.pairs);
+  const scope = `${ticketScope(from, to, cities)}:${date}`;
+  const other = ticketsInFlight.get(scope);
+  if (other?.key === key) return other.answer;
+  if (other) {
+    await other.answer.catch(() => {});
+    return requestTickets(from, to, date, cities);
   }
-  return ticketAnswers.get(key);
+  const answer = (async () => {
+    const {pairs} = await queued(`/api/tickets?${new URLSearchParams({from, to, date})}`);
+    await store.set(key, {pairs, checkedOn: today});
+    return remember(pairs);
+  })().finally(() => ticketsInFlight.delete(scope));
+  ticketsInFlight.set(scope, {key, answer});
+  return answer;
 }
 
 async function downloadDatabase(version) {
@@ -828,6 +840,6 @@ function render(query, result) {
 modeGroup.value = mode;
 store.prune('calendar:', entry => entry.checkedOn === today);
 store.prune('tickets:', entry => entry.checkedOn === today);
-// Fares were kept per station pair before left tickets were kept per city pair.
+// Entries under the fares: prefix are no longer read.
 store.prune('fares:', () => false);
 boot();

@@ -3,14 +3,14 @@ import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js';
 import {z} from 'zod';
 import {TRAIN_TYPES, dateDay, operates} from '../web/router.mjs';
-import {addDays, daysBetween, formatTime, parseTime, today, weekday} from '../web/dates.mjs';
+import {addDays, dayClock, daysBetween, formatTime, isDate, parseTime, today, weekday} from '../web/dates.mjs';
 import {ticketRow} from '../web/verified-search.mjs';
 import {APP_INFO, VIEW_MIME_TYPE, VIEW_URI, buildView} from './app-view.mjs';
 import {renderers} from './format.mjs';
 import {findLine, stationSummary} from './geogv.mjs';
 import {SEAT_CHANGE_STOPS, planTrip} from './planner.mjs';
 import {checkQueryDate, fetchCalendar, leftTickets} from './rail12306.mjs';
-import {dayClock, timetable, withTicketStops} from './timetable.mjs';
+import {timetable, withTicketStops} from './timetable.mjs';
 import {runsOn} from './via.mjs';
 
 const DAY = 1440;
@@ -108,7 +108,7 @@ tool('station_info', '车站资料：所在线路及相邻站、可换乘的其�
 
 tool('line_info', '线路资料：运价里程表的车站和运价里程（线名与 plan_trip、train_schedule 显示的一致），分段的线路列出各段，'
   + '附中国铁路地图的线路类型、设计速度等（map）。运价里程表没有的线路（货运线、新线）只有地图资料。线名的写法和 via、lines 相同，整线名返回全部分段。',
-  {line: z.string().min(1).describe('线路名，如“珠机城际”“广深港高速”“京港高速线合安段”')},
+  {line: z.string().trim().min(1).describe('线路名，如“珠机城际”“广深港高速”“京港高速线合安段”')},
   async ({line}) => {
     const result = findLine(line);
     const t = await timetable();
@@ -146,14 +146,14 @@ tool('plan_trip',
     trainTypes: trainTypes.optional(),
     maxTransfers: z.number().int().min(0).max(8).nullable().default(2).describe('最多换乘次数，0 表示直达，null 表示不限换乘次数'),
     minTransferMinutes: z.number().int().min(0).max(720).default(15).describe('同站换乘最少分钟数'),
-    lines: z.array(z.string().min(1)).min(1).optional().describe('优先乘坐的线路范围，按线路名判断，每一程的每个区段都要落在其中一项内。'
+    lines: z.array(z.string().trim().min(1)).min(1).optional().describe('优先乘坐的线路范围，按线路名判断，每一程的每个区段都要落在其中一项内。'
       + '写具体线路名，如“珠机城际”“广深港高速”，整线名涵盖各分段；用户明确要求走城际线路时写“城际”，指名为“…城际”的线路。只按车型要求（坐高铁、坐城际列车、坐普速）时用 trainTypes。'
       + '联络线跟随两头连接的线路判断；“未收录线路”无法核对，视为在范围内，写了“城际”时只对 C、S 字头车次如此。'
-      + '线路名在时刻表中不存在时报错并给出相近线路。写了具体线路名时，用到这些线路的方案排在前面。省略表示不限线路'),
+      + '线路名在时刻表中不存在时报错并给出相近线路。写了具体线路名时，用到这些线路的方案排在前面。只要求途中经过某条线、其余路段不限时用 via。省略表示不限线路'),
     alternatives: z.number().int().min(0).max(5).default(2).describe('给出 lines 时，另附的范围外更优方案数量上限'),
     via: z.union([z.string().trim().min(1), z.array(z.string().trim().min(1)).min(1)]).optional()
       .describe('必经线路。via 和 lines 写整线名时涵盖各分段，指定分段名只匹配该段。单条用字符串，如“珠机城际”；多条用数组，如 ["武西高速", "郑渝高速"]。'
-        + '每个完整方案都要在实际乘坐的区段上确认经过所有指定线路，顺序不限。不能和 lines 同时使用。'),
+        + '每个完整方案都要在实际乘坐的区段上确认经过所有指定线路，顺序不限，其余路段不限线路。只接受具体线路名，不接受“城际”。不能和 lines 同时使用。'),
     walkTransferMinutes: z.number().int().min(0).max(720).nullable().default(20)
       .describe('中国铁路地图标明可直接换乘的两站之间（如广州南与番禺）的换乘分钟数；null 表示不允许'),
     sameCityTransferMinutes: z.number().int().min(0).max(720).nullable().default(null)
@@ -184,8 +184,8 @@ tool('plan_trip',
     let arriveBefore = DEFAULT_ARRIVAL_DAYS * DAY;
     if (input.arriveBy) {
       const [day, time] = input.arriveBy.includes(' ') ? input.arriveBy.split(' ') : [input.date, input.arriveBy];
+      if (!isDate(day)) throw new Error('arriveBy 日期无效');
       const offset = daysBetween(input.date, day);
-      if (!Number.isFinite(offset) || addDays(input.date, offset) !== day) throw new Error('arriveBy 日期无效');
       arriveBefore = offset * DAY + minuteOf(time) + 1;
       if (arriveBefore <= leaveAfter) throw new Error('arriveBy 早于出发时间');
     }
@@ -287,6 +287,7 @@ tool('query_tickets', '查询 12306 两站之间某天的余票和各席别票�
     if (end < start) throw new Error('departBefore 早于 departAfter');
     const t = await timetable();
     const [a, b] = [t.resolve(from), t.resolve(to)];
+    if (a === b) throw new Error('出发站和到达站不能相同');
     if (!t.telecode(a) || !t.telecode(b)) throw new Error('车站缺少 12306 电报码，无法查询余票');
     const pairs = await leftTickets(t.telecode(a), t.telecode(b), date, [t.city(a), t.city(b)]);
     const trains = {...pairs[`${t.telecode(a)}-${t.telecode(b)}`]};
@@ -298,7 +299,7 @@ tool('query_tickets', '查询 12306 两站之间某天的余票和各席别票�
       const row = ticketRow(pairs, t.telecode(a), t.telecode(b), [code, ...train.c], formatTime(stops[board][2] % DAY), formatTime(stops[alight][1] % DAY));
       if (row) trains[code] = row;
     }
-    const kind = code => TRAIN_TYPES.includes(code[0]) && /\D/.test(code[0]) ? code[0] : 'O';
+    const kind = code => TRAIN_TYPES.includes(code[0]) ? code[0] : 'O';
     return {from: t.name(a), to: t.name(b), date, trains: Object.entries(trains)
       .filter(([code, train]) => {
         if (types && !types.includes(kind(code))) return false;

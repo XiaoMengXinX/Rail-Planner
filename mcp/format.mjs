@@ -100,7 +100,7 @@ function journeySteps(option, date) {
     if (change) steps.push({kind: change.walkTo ? '异站换乘' : '同站换乘', from: change.at, to: change.walkTo ?? change.at,
       depart: datedTime(date, option.legs[index - 1].arrive), arrive: datedTime(date, leg.depart), minutes: change.waitMinutes});
     steps.push({kind: leg.train, from: leg.from, to: leg.to, depart: datedTime(date, leg.depart), arrive: datedTime(date, leg.arrive),
-      minutes: leg.minutes, km: leg.km, ticket: tickets(leg) || '未查余票', rail: true,
+      minutes: leg.minutes, km: leg.km, ticket: tickets(leg) || '未查余票',
       ...(leg.unlisted && {status: '12306未收录'})});
     for (const [part, label] of (leg.seatChange?.parts ?? []).map((part, i) => [part, i ? '换座后' : '换座前'])) {
       steps.push({kind: `${part.train} ${label}`, from: part.from, to: part.to, depart: datedTime(date, part.depart),
@@ -235,8 +235,8 @@ function clockHtml(clock) {
   return `<time>${escapeHtml(time)}${days ? `<sup>+${days}</sup>` : ''}</time>`;
 }
 
-// Conventional trains (Z, N, V and tourist Y) take the amber tone, EMUs the indigo one.
-const tone = code => /^[ZNVY]/.test(code) ? 'slow' : 'fast';
+// Conventional trains (Z, N, V, tourist Y and plain numbers) take the amber tone, EMUs the indigo one.
+const tone = code => /^([ZNVY]|\d)/.test(code) ? 'slow' : 'fast';
 const node = (clock, name, kind) => `<li class="node ${kind}">${clockHtml(clock)}<span class="dot"></span><b>${escapeHtml(name)}</b></li>`;
 const link = (kind, content) => `<li class="link ${kind}"><span></span><span class="rule"></span><div>${content}</div></li>`;
 const sub = text => text ? `<p class="sub">${escapeHtml(text)}</p>` : '';
@@ -313,17 +313,19 @@ function planHtml(plan) {
   for (const option of plan.options) {
     (option.inScope === false ? outside : within).push(tripRow(option));
   }
-  const scope = plan.scope?.length ? `<span>${escapeHtml(plan.scope.join('、'))}</span>`
+  // With no option within the lines, the options outside them take the main list, as in planSummary, under a note.
+  const [listed, folded] = within.length ? [within, outside] : [outside, []];
+  const scope = plan.scope?.length ? `<span>${escapeHtml(plan.scope.join('、'))}${within.length ? '' : '：范围内没有方案，以下为范围外方案'}</span>`
     : plan.via?.length ? `<span>途经${escapeHtml(viaText(plan))}</span>` : '';
   return `<div class="plan-results">
   <p class="plan-meta"><time datetime="${escapeHtml(plan.date)}">${escapeHtml(plan.date)}</time>${scope}</p>
-  ${within.length ? `<div class="trip-list">
+  ${listed.length ? `<div class="trip-list">
     <div class="trip-grid trip-columns" aria-hidden="true"><span></span><span>出发 → 到达</span><span>耗时</span><span>换乘</span><span>票价余票</span></div>
-    ${within.join('\n')}
+    ${listed.join('\n')}
   </div>` : ''}
-  ${outside.length ? `<details class="outside-trips">
-    <summary><span class="chevron" aria-hidden="true"></span>查看范围外方案（${outside.length}）</summary>
-    <div class="trip-list">${outside.join('\n')}</div>
+  ${folded.length ? `<details class="outside-trips">
+    <summary><span class="chevron" aria-hidden="true"></span>查看范围外方案（${folded.length}）</summary>
+    <div class="trip-list">${folded.join('\n')}</div>
   </details>` : ''}
   ${htmlNotes(plan.notes)}
 </div>`;

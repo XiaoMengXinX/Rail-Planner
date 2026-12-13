@@ -9,7 +9,7 @@ let data = null;
 function load() {
   if (data) return data;
   const file = new URL('./data/geogv.json', import.meta.url);
-  if (!fs.existsSync(file)) throw new Error('缺少线路数据 data/geogv.json，请先运行 node scripts/crawl-geogv.mjs');
+  if (!fs.existsSync(file)) throw new Error('缺少线路数据 mcp/data/geogv.json，请先在仓库根目录运行 node mcp/scripts/crawl-geogv.mjs');
   data = JSON.parse(fs.readFileSync(file, 'utf8'));
   const tileLines = new URL('./data/geogv-tile-lines.json', import.meta.url);
   if (fs.existsSync(tileLines)) addTileLines(data, JSON.parse(fs.readFileSync(tileLines, 'utf8')));
@@ -93,7 +93,9 @@ export function findLine(wanted) {
     const map = exact.length ? exact : entries.filter(entry => sections.some(section => names(entry.name, section.name)));
     const lines = [...new Set(sections.map(section => section.line))];
     const siblings = lines.length === 1 ? fareLines(lines[0]).map(section => section.name) : [];
-    return {line: {name: lines.length === 1 ? lines[0] : sections[0].name, type: lineType(sections[0].name) ?? null,
+    // A whole line has a type when its sections share it (海南环岛高速线 has none: 东段 is 高速铁路, 西段 快速铁路).
+    const types = new Set(sections.map(section => lineType(section.name) ?? null));
+    return {line: {name: lines.length === 1 ? lines[0] : sections[0].name, type: types.size === 1 ? [...types][0] : null,
       sections, ...(siblings.length > sections.length && {otherSections: siblings.filter(name => !sections.some(section => section.name === name))}),
       ...(map.length === 1 && {map: mapDetails(map[0], connections, false)})}};
   }

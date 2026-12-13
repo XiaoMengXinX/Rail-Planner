@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {convert, rollingStockLookup, routeLookup, unzip} from '../lib/lltskb-db.mjs';
 import {RELEASE_URL} from '../lib/release.mjs';
-import {formatTime, parseTime} from '../web/dates.mjs';
+import {dayClock, formatTime, parseTime} from '../web/dates.mjs';
 import {createNetwork, dateDay, operates} from '../web/router.mjs';
 import {createSearch} from '../web/router-wasm.mjs';
 import {CACHE_DIR} from './cache.mjs';
@@ -71,7 +71,6 @@ async function loadTimetable(decode, running) {
 export const readTimetable = async () => (await loadTimetable(async bytes => convert(await unzip(bytes)))).value;
 
 const DAY = 1440;
-export const dayClock = minute => `${formatTime(minute % DAY)}${minute >= DAY ? `(+${Math.floor(minute / DAY)})` : ''}`;
 
 // The ticket date is the boarding date. On a loop the same station can have several stop indices.
 export function withTicketStops(timetable, result) {

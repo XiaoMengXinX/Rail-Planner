@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
-import {fareMatcher} from '../mcp/fare-lines.mjs';
+import {fareMatcher, similarLines} from '../mcp/fare-lines.mjs';
 import {findLine, lineType, linesByStop} from '../mcp/geogv.mjs';
 
 const tables = JSON.parse(fs.readFileSync(new URL('../mcp/data/fare-lines.json', import.meta.url), 'utf8'));
@@ -103,4 +103,10 @@ test('stops without a route find a loop line either way round', () => {
   for (const [stops, km] of [[['哈尔滨东', '哈尔滨'], 9], [['哈尔滨东', '哈尔滨'], 19], [['香坊', '滨江'], 18], [['香坊', '滨江'], 10]]) {
     assert.deepEqual(linesByStop(stops, [0, km], 'V1', undefined, fareMatcher())[0][0].lines, ['哈环线']);
   }
+});
+
+test('a whole line has a type only when its sections share it, and a bare word offers no lines', () => {
+  assert.equal(findLine('海南环岛高铁').line.type, null);
+  assert.equal(findLine('京港高铁').line.type, '高速铁路');
+  assert.deepEqual(similarLines('线', ['京沪线', '沪宁高速线']), []);
 });

@@ -39,8 +39,9 @@ const inOrder = stops => stops.every(([, arrival, departure], i) =>
 
 // Rebuilds the plan's network from the offline timetable and every ticket answer of the plan so far, so sections
 // confirmed in earlier rounds stay confirmed. Only runs with a differing clock are copied. `changes` describes the
-// runs added, so a later answer that only confirms another section of a split run still tells a new network.
-export async function applyTicketTimes(offline, answers, via) {
+// runs added, so a later answer that only confirms another section of a split run still tells a new network. Null
+// when the answers change nothing beyond `known`, the changes of the network in use, so no search is built for it.
+export async function applyTicketTimes(offline, answers, via, known) {
   const base = offline.network;
   // A ticket answer proves the run, whatever the searches installed for it on the shared network.
   const scheduled = {...base, serviceCalendars: new Map()};
@@ -86,8 +87,8 @@ export async function applyTicketTimes(offline, answers, via) {
     if (inOrder(train.s)) additions.push(train);
     else for (const {board, alight} of rides) additions.push({...train, kept: [board, alight], s: [train.s[board], train.s[alight]]});
   }
-  if (!additions.length) return offline;
-  const changes = JSON.stringify(additions.map(({c, f, kept, s}) => [c[0], f, kept, s]));
+  const changes = additions.length ? JSON.stringify(additions.map(({c, f, kept, s}) => [c[0], f, kept, s])) : undefined;
+  if (changes === known) return null;
   for (const train of additions) train.r = network.rules.length - 1;
   const extra = createNetwork({stations: base.stations, trains: additions});
   const byTrain = via && new Map(via.byTrain);
@@ -103,7 +104,7 @@ export async function applyTicketTimes(offline, answers, via) {
       ...stops.map(([index, board]) => [base.trains.length + index, board])];
   });
   return Object.assign(Object.create(offline), {
-    offline, network, changes, via: via && {...via, byTrain},
+    network, changes, via: via && {...via, byTrain},
     search: await offline.searchFor(network),
     sections(index, board = 0, alight = network.trains[index].s.length - 1) {
       const train = network.trains[index];

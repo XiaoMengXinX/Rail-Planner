@@ -2,7 +2,7 @@
 import {fetchLeftTickets as fetchWebTickets} from '../lib/fares.mjs';
 import {fetchLeftTickets as fetchAppTickets} from './tickets.mjs';
 import {fetchServiceCalendar} from '../lib/service-calendar.mjs';
-import {addDays, today} from '../web/dates.mjs';
+import {addDays, isDate, today} from '../web/dates.mjs';
 import {ticketScope} from '../web/verified-search.mjs';
 
 // 12306 publishes trains, calendars and tickets from today up to 14 days ahead (the 10th reaches the 24th).
@@ -56,9 +56,8 @@ export async function fetchCalendar(code, date) {
   }
 }
 
-// Also rejects dates that do not exist, such as 2026-11-31, which date arithmetic would roll into December.
 export function checkQueryDate(date) {
-  if (!Number.isFinite(Date.parse(date)) || addDays(date, 0) !== date) throw new Error(`日期 ${date} 无效`);
+  if (!isDate(date)) throw new Error(`日期 ${date} 无效`);
   const first = today(), last = addDays(first, QUERY_DAYS);
   if (date < first || date > last) throw new Error(`12306 只能查询今天（${first}）起 ${QUERY_DAYS} 天内、到 ${last} 为止的车次，${date} 不在范围内`);
 }

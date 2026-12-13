@@ -2,7 +2,7 @@
 // non-dominated options in a departure window, then fares, left tickets and line names for the best ones.
 import {expandResult} from '../web/router.mjs';
 import {installCalendar, runsByTickets, ticketRow} from '../web/verified-search.mjs';
-import {addDays, formatTime} from '../web/dates.mjs';
+import {addDays, dayClock, formatTime} from '../web/dates.mjs';
 import {onNamedLine, outsideSections} from './geogv.mjs';
 import {lineKey} from './fare-lines.mjs';
 import {cachedTickets, fetchCalendar, leftTickets, mergeCalendars} from './rail12306.mjs';
@@ -18,9 +18,6 @@ const MIN_PAIR_SEARCHES = 8;
 const MAX_EXCLUDED = 50;
 // Intermediate stops tried for a seat change on board, two 12306 queries each.
 export const SEAT_CHANGE_STOPS = 6;
-
-// Minutes relative to midnight of the travel date as "HH:MM", with "(+1)" for the following days.
-export const clock = minute => `${formatTime(((minute % DAY) + DAY) % DAY)}${minute >= DAY ? `(+${Math.floor(minute / DAY)})` : ''}`;
 
 const hasTime = ({start, last, deadline}) => start <= last && start < deadline;
 
@@ -92,7 +89,7 @@ async function seatChange(timetable, request, leg) {
     if (parts.every(part => availability(part) === 'seats')) {
       return {at: leg.stops[index].station, parts: parts.map((part, i) => {
         const board = leg.stops[i ? index : 0], alight = leg.stops[i ? last : index];
-        return {train: board.code, from: board.station, to: alight.station, depart: clock(board.departure), arrive: clock(alight.arrival),
+        return {train: board.code, from: board.station, to: alight.station, depart: dayClock(board.departure), arrive: dayClock(alight.arrival),
           minutes: alight.arrival - board.departure, seats: part.seats};
       })};
     }
@@ -423,8 +420,8 @@ export async function planTrip(timetable, input) {
   const options = await searchChoice(timetable, request, notes);
   const lastArrival = request.arriveBefore - 1;
   const window = {
-    leaveAfter: clock(request.leaveAfter),
-    leaveBefore: clock(request.leaveBefore),
+    leaveAfter: dayClock(request.leaveAfter),
+    leaveBefore: dayClock(request.leaveBefore),
     arriveBy: `${addDays(request.date, Math.floor(lastArrival / DAY))} ${formatTime(lastArrival % DAY)}`,
   };
   if (!options.length) {
@@ -475,7 +472,8 @@ async function searchChoice(timetable, request, notes) {
     if (scope) {
       const better = everything.filter(option => !within.some(other => noWorse(other, option)));
       chosen = [...within.sort(order).slice(0, limit).map(option => ({...option, inScope: true})),
-        ...better.sort(order).slice(0, request.alternatives).map(option => ({...option, inScope: false, gains: gainsOver(within, option)}))];
+        ...better.sort(order).slice(0, request.alternatives).map(option => ({...option, inScope: false,
+          ...(within.length && {gains: gainsOver(within, option)})}))];
     } else {
       chosen = ranked ? everything : everything.sort(order).slice(0, limit);
     }
@@ -490,8 +488,8 @@ async function searchChoice(timetable, request, notes) {
     const answers = request.tickets ? await request.ticketLookup.updates() : [];
     if (answers.length > applied) {
       applied = answers.length;
-      const updated = await applyTicketTimes(offline, answers, required);
-      if (updated.changes && updated.changes !== timetable.changes) {
+      const updated = await applyTicketTimes(offline, answers, required, timetable.changes);
+      if (updated) {
         timetable = updated;
         via = updated.via ?? required;
         notes.add('已按 12306 余票返回的车次和发到时刻重新规划');
@@ -542,7 +540,7 @@ function describe(timetable, request, {origin, destination, result, leave, reach
       ...(leg.codes.length > 1 && {allCodes: leg.codes}),
       ...(rollingStock && {rollingStock}),
       from: first.station, to: last.station,
-      depart: clock(leg.departure), arrive: clock(leg.arrival),
+      depart: dayClock(leg.departure), arrive: dayClock(leg.arrival),
       minutes: leg.arrival - leg.departure, km: leg.km,
       intermediateStops: stopsUnknown(timetable.network.trains[leg.trainIndex]) ? null : leg.stops.length - 2,
       ...(first.platform && {platform: first.platform}),
@@ -565,9 +563,9 @@ function describe(timetable, request, {origin, destination, result, leave, reach
     ...(outside.length && {outside}),
     ...(gains && Object.keys(gains).length && {gains}),
     from: timetable.name(origin.id), to: timetable.name(destination.id),
-    ...(origin.minutes && {leaveAt: clock(leave), accessMinutes: origin.minutes}),
-    depart: clock(result.departure), arrive: clock(result.arrival),
-    ...(destination.minutes && {reachAt: clock(reach), egressMinutes: destination.minutes}),
+    ...(origin.minutes && {leaveAt: dayClock(leave), accessMinutes: origin.minutes}),
+    depart: dayClock(result.departure), arrive: dayClock(result.arrival),
+    ...(destination.minutes && {reachAt: dayClock(reach), egressMinutes: destination.minutes}),
     rideMinutes: result.journeyMinutes,
     totalMinutes: reach - request.leaveAfter,
     transfers: result.transfers, km: result.km,

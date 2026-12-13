@@ -52,7 +52,7 @@ export async function wasmRouter(network, source) {
       else for (const [day, flag] of Object.entries(calendar.days)) if (flag === '0') calendars.push(id, dateDay(day));
     }
     const status = call(wasm.search, [from, to, queryDay, (dateDay(arrivalDate) - queryDay) * DAY + endMinute + 1, maxTransfers, minTransfer,
-      mode === 'shortest' ? 1 : 0, startMinute, cityTransfer ?? -1, typeMask(types), lastMinute, pairs.length / 3, calendars.length / 2, ...pairs, ...calendars], handle);
+      mode === 'shortest' ? 1 : 0, startMinute, maxTransfers === 0 ? -1 : cityTransfer ?? -1, typeMask(types), lastMinute, pairs.length / 3, calendars.length / 2, ...pairs, ...calendars], handle);
     if (status === 1) {
       const error = new Error('搜索超时，请缩小日期范围或减少换乘次数');
       error.code = 'TIMEOUT';

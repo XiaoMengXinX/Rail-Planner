@@ -31,7 +31,8 @@ test('another section confirmed on a split run rebuilds the network', async () =
   const [a, b] = await Promise.all([applyTicketTimes(offline, first), applyTicketTimes(offline, second)]);
   assert.deepEqual(b.network.trains.filter(train => train.kept).map(train => train.kept), [[0, 3], [0, 1]]);
   assert.notEqual(a.changes, b.changes);
-  assert.equal(await applyTicketTimes(offline, second.slice(1)), offline);
+  assert.equal(await applyTicketTimes(offline, second.slice(1)), null);
+  assert.equal(await applyTicketTimes(offline, second, undefined, b.changes), null);
 });
 
 test('runs corrected on several dates all leave the offline record on those dates', async () => {

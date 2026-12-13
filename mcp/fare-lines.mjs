@@ -31,6 +31,7 @@ export const names = (wanted, name) => lineKeys(name).some(key => wantedKeys(wan
 // 沪宁城际 is offered 沪宁高速线 and 沪宁沿江高速线.
 export function similarLines(wanted, known) {
   const key = lineKey(wanted);
+  if (!key) return [];
   return [...new Set(known)].filter(name => !names(wanted, name)
     && lineKeys(name).some(other => other.includes(key) || other.startsWith(key.slice(0, 2)))).slice(0, 8);
 }
@@ -38,7 +39,7 @@ export function similarLines(wanted, known) {
 function load() {
   if (data) return data;
   const file = new URL('./data/fare-lines.json', import.meta.url);
-  if (!fs.existsSync(file)) throw new Error('缺少线路数据 data/fare-lines.json，请先运行 node scripts/crawl-fare-lines.mjs');
+  if (!fs.existsSync(file)) throw new Error('缺少线路数据 mcp/data/fare-lines.json，请先在仓库根目录运行 node mcp/scripts/crawl-fare-lines.mjs');
   const tables = Object.entries(JSON.parse(fs.readFileSync(file, 'utf8'))).map(([name, rows]) => {
     // A loop line lists a station at both ends (哈环线 starts and ends at 哈尔滨), so a station keeps every place, and
     // `loop` is the length round.
@@ -237,13 +238,13 @@ export function mapAliases() {
 }
 
 // The tables `wanted` names: every table of the line it names in whole (昆河线 is 昆河线 and its 北段 and 南段), else
-// the section or direction it names, else the tables whose line it names otherwise.
+// the section or direction it names.
 export function fareLines(wanted) {
   const {tables} = load();
   const keys = wantedKeys(wanted);
   const whole = tables.filter(table => keys.includes(lineKey(table.family)));
   const exact = tables.filter(table => keys.includes(table.key));
-  return (whole.length ? whole : exact.length ? exact : tables.filter(table => names(wanted, table.name)))
+  return (whole.length ? whole : exact)
     .map(table => ({name: table.name, line: table.family, stations: table.rows.map(([station, km]) => ({name: station, km}))}));
 }
 

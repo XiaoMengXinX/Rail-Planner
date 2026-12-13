@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {addDays,formatTime,today} from '../web/dates.mjs';
+import {addDays,formatTime,isDate,today} from '../web/dates.mjs';
 import {createNetwork,searchWindow} from '../web/router.mjs';
 import {planTrip} from '../mcp/planner.mjs';
 import {fetchCalendar,leftTickets} from '../mcp/rail12306.mjs';
@@ -337,4 +337,17 @@ test('sections matching the offline clocks stay rideable when another section of
   assert.deepEqual(options.map(option => option.legs.map(leg => leg.train)), [['G1', 'G2'], ['G1']]);
   assert.deepEqual(options.map(option => option.arrive), ['09:40', '09:55']);
   assert.equal(options[0].legs[0].km, 30);
+});
+
+test('only real days pass as dates', () => {
+  assert.deepEqual(['2026-12-13', '2026-12-99', '2026-11-31', '2026-2-1', undefined].map(isDate), [true, false, false, false, false]);
+});
+
+test('a plan with options outside the lines alone lists them in the main table', () => {
+  const option = {inScope: false, leaveAt: '08:00', reachAt: '09:00', depart: '08:00', arrive: '09:00', totalMinutes: 60, rideMinutes: 60,
+    transfers: 0, legs: [], changes: []};
+  const {body} = htmlParts('plan', {date: '2026-12-14', scope: ['甲线'], options: [option]});
+  assert.match(body, /trip-columns/);
+  assert.match(body, /甲线：范围内没有方案，以下为范围外方案/);
+  assert.doesNotMatch(body, /outside-trips/);
 });

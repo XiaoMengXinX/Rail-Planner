@@ -1,7 +1,8 @@
 const WEEKDAYS = '日一二三四五六';
 
 export const pad = n => String(n).padStart(2, '0');
-export const isDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value ?? '');
+// A real day written YYYY-MM-DD: 2026-11-31 is not one, though date arithmetic would roll it into December.
+export const isDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value ?? '') && Number.isFinite(Date.parse(value)) && addDays(value, 0) === value;
 export const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
 export const today = () => new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Shanghai'}).format(new Date());
 
@@ -26,3 +27,5 @@ export function parseTime(value) {
 }
 
 export const formatTime = minute => `${pad(Math.floor(minute / 60))}:${pad(minute % 60)}`;
+// HH:MM of a minute counted from midnight of the first day, with (+n) for the days after it.
+export const dayClock = minute => `${formatTime(minute % 1440)}${minute >= 1440 ? `(+${Math.floor(minute / 1440)})` : ''}`;

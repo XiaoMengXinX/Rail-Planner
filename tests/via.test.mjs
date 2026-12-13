@@ -305,3 +305,12 @@ test('a train class written as a line points to trainTypes', async () => {
     await assert.rejects(plan(2, trains, request), /是车型，不是线路名。按车型筛选用 trainTypes/);
   }
 });
+
+test('options outside the lines alone carry no gains over options that do not exist', async () => {
+  const trains = [
+    service(1, [stop(0, 480), stop(3, 540)], [[{lines: ['丙线']}]]),
+    service(2, [stop(1, 480), stop(2, 540)], [[{lines: ['乙线']}]]),
+  ];
+  const {options} = await plan(4, trains, {scope: ['乙线'], alternatives: 1, via: undefined});
+  assert.deepEqual(options.map(option => [option.legs[0].train, option.inScope, option.gains]), [['G1', false, undefined]]);
+});

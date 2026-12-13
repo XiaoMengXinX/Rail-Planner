@@ -17,7 +17,7 @@ const WIDTH = 6;
 const STATION_RADIUS = 0.13;
 const SNAP_RADIUS = 0.05;
 const MARGIN = 1;
-// A longer stop pair is an express crossing lines, which scripts/crawl-geogv-connections.mjs covers.
+// A longer stop pair is an express crossing several lines, which tells nothing of one line's stations.
 const MAX_TILES = 9;
 // Lines found at ZOOM are measured again at the finest zoom that covers the pair with this many tiles: ZOOM draws
 // 长沙西城际线 from 麓谷 to 开福寺 with four points, which adds a kilometre or two to its short stop pairs.

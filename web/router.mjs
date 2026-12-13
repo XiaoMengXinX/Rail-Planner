@@ -117,7 +117,7 @@ function extendBound(network, edges, bound, seeds, mode, types, cityTransfer, ci
 // backward Dijkstra over consecutive stops that ignores waiting, dwell and dates. Infinity means `to` cannot
 // be reached at all. Cached because verified searches repeat the same query; by the cityPairs object, which
 // callers replace rather than change, as a key built from its thousands of pairs would cost more than a lookup.
-export function remainingBound(network, to, mode, types, cityTransfer, cityPairs) {
+function remainingBound(network, to, mode, types, cityTransfer, cityPairs) {
   const key = `${mode}:${to}:${types}:${cityTransfer}`;
   network.bounds ??= new WeakMap();
   const pairsKey = cityPairs ?? network;

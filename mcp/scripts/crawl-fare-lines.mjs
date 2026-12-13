@@ -1,10 +1,10 @@
 // Saves the lines of the passenger fare-distance tables (铁路客运运价里程表) from jprailfan.com's line search into
 // data/fare-lines.json: {line: [[station, km], ...]} in table order. One request a second; pages already fetched are
-// kept in ~/.cache/rail-planner-mcp/fare-lines/, so an interrupted run picks up where it stopped. `--refresh` starts
+// kept in fare-lines/ of the cache directory, so an interrupted run picks up where it stopped. `--refresh` starts
 // over from the site.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import {CACHE_DIR} from '../cache.mjs';
 
 const SITE = 'https://www.jprailfan.com/tools/stat/index.php';
 // The site turns away requests without a browser's headers.
@@ -13,7 +13,7 @@ const HEADERS = {
   Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
   'Accept-Language': 'zh-CN,zh;q=0.9',
 };
-const cache = path.join(os.homedir(), '.cache', 'rail-planner-mcp', 'fare-lines');
+const cache = path.join(CACHE_DIR, 'fare-lines');
 const output = new URL('../data/fare-lines.json', import.meta.url);
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
