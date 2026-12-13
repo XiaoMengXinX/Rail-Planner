@@ -224,16 +224,19 @@ tool('train_schedule', '车次时刻表：经停站、到开时刻、里程、�
     return {train: code, ...(date && {date}), records: await Promise.all(shown.map(async ({record, index, offline}) => {
       let official;
       if (date) {
-        try {
-          const calendar = await fetchCalendar(record.c[0], date.replaceAll('-', ''));
-          official = calendar.unlisted ? '12306 未收录' : {1: '开行', 0: '停运'}[calendar.days[date.replaceAll('-', '')]] ?? '不在 12306 日历范围内';
-        } catch (error) {
-          official = error.message;
-        }
+        const day = date.replaceAll('-', '');
+        // The calendar goes by code alone, and a code can name another train as well (G98 is also an MTR train that
+        // never runs), so a run changing codes counts as running when the calendar of any of its codes says so.
+        const byCode = Object.fromEntries(await Promise.all(record.c.map(async code => [code, await fetchCalendar(code, day)
+          .then(calendar => calendar.unlisted ? '12306 未收录' : {1: '开行', 0: '停运'}[calendar.days[day]] ?? '不在 12306 日历范围内',
+            error => error.message)])));
+        const statuses = Object.values(byCode);
+        official = {official12306: statuses.includes('开行') ? '开行' : statuses[0],
+          ...(new Set(statuses).size > 1 && {official12306ByCode: byCode})};
       }
       return {
         name: record.n, codes: record.c, validFrom: String(record.f), validTo: String(record.t),
-        ...(date && {runsByOfflineRules: offline, official12306: official}),
+        ...(date && {runsByOfflineRules: offline, ...official}),
         lines: t.sections(index)
           .map(({lines, ...section}) => ({line: lines.join('/'), ...section})),
         stops: record.s.map(([station, arrival, departure, km, platform, codeIndex], i) => ({
