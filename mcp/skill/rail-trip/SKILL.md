@@ -18,14 +18,14 @@ rail-planner MCP 提供以下工具。参数名要和下表完全一致；客户
 | `query_tickets` | 两站间某天的 12306 余票和票价 | `from`、`to`、`date` | `trainTypes`、`departAfter`、`departBefore`、`format` |
 | `show_results` | 一次展示最终要给用户看的 `plan_trip`、`query_tickets` 结果，支持 MCP Apps 的客户端显示结果卡片 | `results` | `title`、`labels`、`format` |
 
-`plan_trip` 的调用示例：用户从前海出发去琶洲，用高德地图找到附近的深圳机场站和深圳北作候选，并带上高德算出的从前海过去的分钟数；琶洲有同名车站，分钟数为 0。
+`plan_trip` 的调用示例：用户从宝安区政府出发去广交会展馆，用高德地图找到出发地附近的深圳机场站、深圳北和展馆附近的琶洲站作候选，并带上高德算出的市内交通分钟数。
 
 ```json
 {
   "date": "2026-12-11",
   "leaveAfter": "14:00",
   "origins": [{"station": "深圳机场", "minutes": 20}, {"station": "深圳北", "minutes": 35}],
-  "destinations": [{"station": "琶洲", "minutes": 0}]
+  "destinations": [{"station": "琶洲", "minutes": 10}]
 }
 ```
 
